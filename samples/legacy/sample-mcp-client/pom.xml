@@ -6,12 +6,11 @@
         <groupId>org.springaicommunity</groupId>
         <artifactId>mcp-security-parent</artifactId>
         <version>0.2.0-SNAPSHOT</version>
-        <relativePath>../../pom.xml</relativePath>
+        <relativePath>../../../pom.xml</relativePath>
     </parent>
-
-    <artifactId>sample-mcp-server-secured-tools</artifactId>
-    <name>sample-mcp-server-secured-tools</name>
-    <description>Sample MCP Server, only the tool calls are secured</description>
+    <artifactId>sample-mcp-client</artifactId>
+    <name>sample-mcp-client</name>
+    <description>Sample MCP client, showcasing security</description>
 
     <dependencies>
         <dependency>
@@ -19,21 +18,17 @@
             <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
         <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-security</artifactId>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-client</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-starter-mcp-server-webmvc</artifactId>
+            <artifactId>spring-ai-starter-model-anthropic</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springaicommunity</groupId>
-            <artifactId>mcp-server-security</artifactId>
+            <artifactId>mcp-client-security-spring-boot</artifactId>
             <version>0.2.0-SNAPSHOT</version>
-        </dependency>
-        <dependency>
-            <groupId>org.springframework.boot</groupId>
-            <artifactId>spring-boot-starter-security-oauth2-resource-server</artifactId>
         </dependency>
     </dependencies>
 
@@ -46,19 +41,6 @@
                     <skip>false</skip>
                 </configuration>
             </plugin>
-            <plugin>
-                <groupId>org.apache.maven.plugins</groupId>
-                <artifactId>maven-compiler-plugin</artifactId>
-                <version>${maven-compiler-plugin.version}</version>
-                <configuration>
-                    <release>${java.version}</release>
-                    <compilerArgs>
-                        <compilerArg>-parameters</compilerArg>
-                    </compilerArgs>
-                    <annotationProcessorPaths/>
-                </configuration>
-            </plugin>
-
         </plugins>
     </build>
 

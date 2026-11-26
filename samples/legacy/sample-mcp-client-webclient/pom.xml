@@ -6,20 +6,24 @@
         <groupId>org.springaicommunity</groupId>
         <artifactId>mcp-security-parent</artifactId>
         <version>0.2.0-SNAPSHOT</version>
-        <relativePath>../../pom.xml</relativePath>
+        <relativePath>../../../pom.xml</relativePath>
     </parent>
-    <artifactId>sample-mcp-client</artifactId>
-    <name>sample-mcp-client</name>
-    <description>Sample MCP client, showcasing security</description>
+    <artifactId>sample-mcp-client-webclient</artifactId>
+    <name>sample-mcp-client-webclient</name>
+    <description>Sample MCP client with Webflux, showcasing security</description>
 
     <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-security-oauth2-client</artifactId>
+        </dependency>
         <dependency>
             <groupId>org.springframework.boot</groupId>
             <artifactId>spring-boot-starter-webmvc</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.ai</groupId>
-            <artifactId>spring-ai-starter-mcp-client</artifactId>
+            <artifactId>spring-ai-starter-mcp-client-webflux</artifactId>
         </dependency>
         <dependency>
             <groupId>org.springframework.ai</groupId>
@@ -27,7 +31,7 @@
         </dependency>
         <dependency>
             <groupId>org.springaicommunity</groupId>
-            <artifactId>mcp-client-security-spring-boot</artifactId>
+            <artifactId>mcp-client-security</artifactId>
             <version>0.2.0-SNAPSHOT</version>
         </dependency>
     </dependencies>
