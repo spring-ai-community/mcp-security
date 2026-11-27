@@ -146,7 +146,6 @@ class HttpClientMcpTransportAutoConfiguration {
 	 */
 	@Bean
 	@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-	@ConditionalOnMissingBean
 	McpClientCustomizer<McpClient.SyncBuilder> mcpClientModernTransportContextProviderCustomizer() {
 		return (name, client) -> client.transportContextProvider(new AuthenticationMcpTransportContextProvider());
 	}
