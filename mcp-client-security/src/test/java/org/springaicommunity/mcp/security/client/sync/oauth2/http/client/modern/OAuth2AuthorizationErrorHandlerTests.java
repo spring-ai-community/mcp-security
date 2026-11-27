@@ -124,10 +124,10 @@ class OAuth2AuthorizationErrorHandlerTests {
 		doThrow(new ClientAlreadyExistsException(REGISTRATION_ID)).when(this.clientManager)
 			.registerClient(anyString(), anyString(), anyString(), anyString());
 
-		var handled = this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
-				McpTransportContext.EMPTY);
-
-		assertThat(handled).isFalse();
+		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
+			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
+					McpTransportContext.EMPTY))
+			.satisfies(ex -> assertThat(ex.getClientRegistrationId()).isEqualTo(REGISTRATION_ID));
 	}
 
 	@Test

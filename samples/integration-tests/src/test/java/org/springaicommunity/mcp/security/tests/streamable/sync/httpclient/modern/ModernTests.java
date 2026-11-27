@@ -1,7 +1,10 @@
 package org.springaicommunity.mcp.security.tests.streamable.sync.httpclient.modern;
 
 import java.io.IOException;
+import java.net.URL;
+import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.regex.Pattern;
 
 import io.modelcontextprotocol.modern.McpSchema;
@@ -11,10 +14,15 @@ import io.modelcontextprotocol.modern.client.transport.HttpClientMcpTransport;
 import io.modelcontextprotocol.modern.client.transport.McpHttpRequestCustomizer;
 import io.modelcontextprotocol.modern.client.transport.McpHttpStatusException;
 import org.htmlunit.WebClient;
+import org.htmlunit.WebRequest;
+import org.htmlunit.WebResponse;
 import org.htmlunit.html.HtmlButton;
 import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
+import org.htmlunit.util.WebConnectionWrapper;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
@@ -27,8 +35,7 @@ import org.springaicommunity.mcp.security.tests.InMemoryModernMcpClientRepositor
 import org.springaicommunity.mcp.security.tests.McpClientConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.McpServerConfiguration;
-
-import org.springframework.ai.mcp.client.webflux.autoconfigure.StreamableHttpWebFluxTransportAutoConfiguration;
+import org.springaicommunity.mcp.security.tests.streamable.sync.server.StreamableHttpMcpServer;
 import org.springframework.ai.model.anthropic.autoconfigure.AnthropicChatAutoConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -49,6 +56,7 @@ import org.springframework.test.json.JsonContent;
 import org.springframework.test.json.JsonContentAssert;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
+
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 
@@ -103,6 +111,11 @@ class ModernTests {
 	void setUp() {
 		this.webClient.getOptions().setThrowExceptionOnFailingStatusCode(false);
 		this.mcpServerUrl = this.mcpServerBaseUrl + "/mcp";
+	}
+
+	@AfterEach
+	void tearDown() {
+		resetTokenManagement();
 	}
 
 	@Test
@@ -206,6 +219,125 @@ class ModernTests {
 			.isEqualTo("Called [client: modern-dcr, tool: greeter], got response [Hello test-user]");
 		// DCR was performed
 		assertThat(this.mcpClientRegistrationRepository.findByRegistrationId(registrationId)).isNotNull();
+	}
+
+	@Test
+	@DisplayName("When the MCP server rejects the access token with HTTP 401, the user authorizes again")
+	void revokedAccessToken() throws IOException {
+		var registrationId = UUID.randomUUID().toString();
+		ensureAuthServerLogin();
+		var transportCustomizer = new OAuth2HttpClientMcpTransportCustomizer(this.authorizedClientManager,
+				this.clientRegistrationRepository, this.mcpOAuth2ClientManager);
+		var transport = HttpClientMcpTransport.builder(this.mcpServerUrl);
+		transportCustomizer.customize(registrationId, transport);
+		this.modernClientRepository.addClient("modern-revoked", buildClient(transport));
+		var toolCallUrl = "http://localhost:" + this.port
+				+ "/modern/tool/call?clientName=modern-revoked&toolName=greeter";
+		var expectedResponse = "Called [client: modern-revoked, tool: greeter], got response [Hello test-user]";
+		var authorizationRequests = recordAuthorizationRequests();
+
+		var response = this.webClient.getPage(toolCallUrl);
+		assertThat(response.getWebResponse().getContentAsString()).isEqualTo(expectedResponse);
+		assertThat(authorizationRequests).hasSize(1);
+		var clientId = this.mcpClientRegistrationRepository.findByRegistrationId(registrationId).getClientId();
+
+		revokeAccessTokens();
+		response = this.webClient.getPage(toolCallUrl);
+
+		assertThat(response.getWebResponse().getContentAsString()).isEqualTo(expectedResponse);
+		// The user authorized the same client again
+		assertThat(authorizationRequests).hasSize(2);
+		assertThat(this.mcpClientRegistrationRepository.findByRegistrationId(registrationId).getClientId())
+			.isEqualTo(clientId);
+	}
+
+	@Test
+	@DisplayName("When the MCP server rejects every access token, the user authorizes again only once")
+	@Disabled("enable when implementing https://github.com/spring-ai-community/mcp-security/issues/104")
+	void allAccessTokensRejected() throws IOException {
+		var registrationId = UUID.randomUUID().toString();
+		ensureAuthServerLogin();
+		var transportCustomizer = new OAuth2HttpClientMcpTransportCustomizer(this.authorizedClientManager,
+				this.clientRegistrationRepository, this.mcpOAuth2ClientManager);
+		var transport = HttpClientMcpTransport.builder(this.mcpServerUrl);
+		transportCustomizer.customize(registrationId, transport);
+		this.modernClientRepository.addClient("modern-reject-all", buildClient(transport));
+		var toolCallUrl = "http://localhost:" + this.port
+				+ "/modern/tool/call?clientName=modern-reject-all&toolName=greeter";
+		var authorizationRequests = recordAuthorizationRequests();
+
+		var response = this.webClient.getPage(toolCallUrl);
+		assertThat(response.getWebResponse().getContentAsString())
+			.isEqualTo("Called [client: modern-reject-all, tool: greeter], got response [Hello test-user]");
+		assertThat(authorizationRequests).hasSize(1);
+
+		rejectAllAccessTokens();
+		// Without a guard, the client app and the authorization server redirect the
+		// browser to each other until HtmlUnit gives up: FailingHttpStatusCodeException,
+		// "Too many redirects"
+		response = this.webClient.getPage(toolCallUrl);
+
+		// On the first 401 the client cannot tell this from a revoked token, see
+		// revokedAccessToken(): the user authorizes again once. The new token is
+		// rejected too, the error reaches the caller.
+		assertThat(authorizationRequests).hasSize(2);
+		assertThat(response.getWebResponse().getStatusCode()).isEqualTo(500);
+	}
+
+	/**
+	 * Make the MCP server reject every access token, see {@link StreamableHttpMcpServer}.
+	 */
+	private void rejectAllAccessTokens() {
+		var response = RestClient.create()
+			.post()
+			.uri(this.mcpServerBaseUrl + "/reject-all-tokens")
+			.retrieve()
+			.toBodilessEntity();
+		assertThat(response.getStatusCode().value()).isEqualTo(204);
+	}
+
+	/**
+	 * Revoke the access tokens the MCP server has accepted so far, see
+	 * {@link StreamableHttpMcpServer}.
+	 */
+	private void revokeAccessTokens() {
+		var response = RestClient.create()
+			.post()
+			.uri(this.mcpServerBaseUrl + "/revoke-tokens")
+			.retrieve()
+			.toBodilessEntity();
+		assertThat(response.getStatusCode().value()).isEqualTo(204);
+	}
+
+	/**
+	 * Reset the token handling behavior from the {@link StreamableHttpMcpServer}.
+	 */
+	private void resetTokenManagement() {
+		var response = RestClient.create()
+			.post()
+			.uri(this.mcpServerBaseUrl + "/reset-token-management")
+			.retrieve()
+			.toBodilessEntity();
+		assertThat(response.getStatusCode().value()).isEqualTo(204);
+	}
+
+	/**
+	 * Record the requests the browser sends to the authorization endpoint of the
+	 * authorization server.
+	 */
+	private List<URL> recordAuthorizationRequests() {
+		var authorizationRequests = new CopyOnWriteArrayList<URL>();
+		new WebConnectionWrapper(this.webClient) {
+			@Override
+			public WebResponse getResponse(WebRequest request) throws IOException {
+				var url = request.getUrl();
+				if (url.toString().startsWith(ModernTests.this.authorizationServerUrl + "/oauth2/authorize")) {
+					authorizationRequests.add(url);
+				}
+				return super.getResponse(request);
+			}
+		};
+		return authorizationRequests;
 	}
 
 	private static McpSyncClient buildClient(HttpClientMcpTransport.Builder transport) {

@@ -140,8 +140,9 @@ public class OAuth2AuthorizationErrorHandler implements McpHttpAuthorizationErro
 			this.clientManager.registerClient(this.registrationId, serverUrl, wwwAuthenticateHeader, baseUrl);
 		}
 		catch (ClientAlreadyExistsException ex) {
-			log.debug("Client [{}] already exists, not handling the 401", this.registrationId);
-			return false;
+			// The access token was rejected: expired, revoked, ...
+			log.debug("Client [{}] already exists, the user must authorize it again", this.registrationId);
+			throw new ClientAuthorizationRequiredException(this.registrationId);
 		}
 		catch (ClientRegistrationNotSupportedException ex) {
 			log.debug("Client [{}] not registered for MCP server at {}: {}", this.registrationId, serverUrl,
