@@ -129,8 +129,9 @@ public class OAuth2SyncAuthorizationErrorHandler implements McpHttpClientTranspo
 					baseUrl);
 		}
 		catch (ClientAlreadyExistsException e) {
-			log.debug("Client [{}] already exists, not expecting HTTP 401 from the server", this.registrationId);
-			return;
+			// The access token was rejected: expired, revoked, ...
+			log.debug("Client [{}] already exists, triggering authorization", this.registrationId);
+			throw new ClientAuthorizationRequiredException(this.registrationId);
 		}
 		catch (ClientRegistrationNotSupportedException e) {
 			log.debug("Client [{}] not registered for MCP server at {}: {}", this.registrationId, mcpServerUrl,
