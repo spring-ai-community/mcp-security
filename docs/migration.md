@@ -67,6 +67,32 @@ authorization server does not support that registration method.
 Custom implementations must implement `save(ClientRegistration, String resourceId)`, which replaces an existing
 registration. `addClientRegistration` is deprecated.
 
+### `McpClientOAuth2Configurer#registerMcpOAuth2Client` is removed
+
+`registerMcpOAuth2Client`, `baseUrl` and `urlValidator` are removed from `McpClientOAuth2Configurer`. You usually do
+not need to register clients ahead of time: the transport customizers register the client just in time, with CIMD or
+DCR, on the first HTTP 401 from the MCP server.
+
+To register a client with Dynamic Client Registration ahead of time, call `DcrMcpOAuth2ClientManager#registerClient`
+on startup:
+
+```java
+@Bean
+ApplicationRunner registerMcpClient(McpClientRegistrationRepository repository,
+        McpMetadataDiscoveryService discoveryService, UrlValidator urlValidator) {
+    var clientManager = new DcrMcpOAuth2ClientManager(repository,
+            new DynamicClientRegistrationService(urlValidator), discoveryService, urlValidator);
+    return args -> clientManager.registerClient("my-mcp-server", "http://localhost:8090/mcp",
+            DynamicClientRegistrationRequest.authorizationCode(
+                    "http://localhost:8080/authorize/oauth2/code/my-mcp-server"));
+}
+```
+
+The registration ID, here `my-mcp-server`, must match the one the transport customizer uses: with
+`mcp-client-security-spring-boot`, the name of the MCP connection. The redirect URI replaces `baseUrl(...)`, and the
+`UrlValidator` passed to the client manager replaces `urlValidator(...)`. With `mcp-client-security-spring-boot`, the
+`UrlValidator` and `McpMetadataDiscoveryService` beans are auto-configured.
+
 ### New: modern protocol (`2026-07-28`)
 
 Nothing to migrate. With Spring AI 2.1+, connections with

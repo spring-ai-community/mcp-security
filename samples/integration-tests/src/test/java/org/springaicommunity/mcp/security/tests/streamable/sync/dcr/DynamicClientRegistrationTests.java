@@ -29,7 +29,9 @@ import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HttpClientTransportCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientAlreadyExistsException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrMcpOAuth2ClientManager;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationRequest;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
@@ -52,9 +54,12 @@ import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerJwtAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.boot.web.server.servlet.context.ServletWebServerInitializedEvent;
+import org.springframework.context.ApplicationListener;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.core.Authentication;
@@ -266,16 +271,38 @@ class DynamicClientRegistrationTests {
 		}
 
 		@Bean
-		SecurityFilterChain securityFilterChain(HttpSecurity http,
-				@Value("${mcp.server.url}") String mcpServerBaseUrl) {
+		SecurityFilterChain securityFilterChain(HttpSecurity http) {
 			return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-				.with(mcpClientOAuth2(),
-						oauth2 -> oauth2.registerMcpOAuth2Client(PRE_REGISTRATION_ID, mcpServerBaseUrl + "/mcp"))
+				.with(mcpClientOAuth2(), Customizer.withDefaults())
 				.build();
 		}
 
+		/**
+		 * Pre-register a client once the server port is known, see
+		 * {@code docs/migration.md}.
+		 */
 		@Bean
-		McpOAuth2ClientManager mcpOAuth2ClientManager(McpClientRegistrationRepository mcpClientRegistrationRepository) {
+		ApplicationListener<ServletWebServerInitializedEvent> preRegisterClient(DcrMcpOAuth2ClientManager clientManager,
+				@Value("${mcp.server.url}") String mcpServerBaseUrl) {
+			return event -> {
+				var redirectUri = "http://localhost:" + event.getWebServer().getPort() + "/authorize/oauth2/code/"
+						+ PRE_REGISTRATION_ID;
+				try {
+					clientManager.registerClient(PRE_REGISTRATION_ID, mcpServerBaseUrl + "/mcp",
+							DynamicClientRegistrationRequest.authorizationCode(redirectUri));
+				}
+				catch (ClientAlreadyExistsException ex) {
+					// Registered already
+				}
+				catch (DcrNotSupportedException ex) {
+					throw new IllegalStateException(ex);
+				}
+			};
+		}
+
+		@Bean
+		DcrMcpOAuth2ClientManager mcpOAuth2ClientManager(
+				McpClientRegistrationRepository mcpClientRegistrationRepository) {
 			var validator = new DefaultUrlValidator(true);
 			return new DcrMcpOAuth2ClientManager(mcpClientRegistrationRepository,
 					new DynamicClientRegistrationService(validator), new McpMetadataDiscoveryService(validator),
