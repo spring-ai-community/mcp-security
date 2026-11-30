@@ -43,8 +43,21 @@ All classes are in `org.springaicommunity.mcp.security.client.sync.oauth2`.
 | `registration.DynamicClientRegistrationResponse`           | `registration.dcr.DynamicClientRegistrationResponse`    |
 | `registration.cimd.ClientAlreadyExistsException`           | `registration.ClientAlreadyExistsException`             |
 
-The constructors are unchanged. To use both CIMD and DCR, wrap them:
-`new DelegatingMcpOAuth2ClientManager(cimdClientManager, dcrClientManager)`.
+Most constructors take the same arguments, with the renamed types. The exceptions:
+
+| 0.1.14                                                                                                 | 0.2.0                                                                                                                                      |
+|--------------------------------------------------------------------------------------------------------|--------------------------------------------------------------------------------------------------------------------------------------------|
+| `new OAuth2DcrSyncAuthorizationErrorHandler(manager, registrationId, mcpServerUrl)`                    | `new OAuth2SyncAuthorizationErrorHandler(manager, registrationId)`: the MCP server URL is taken from the request                           |
+| `new OAuth2DcrSyncAuthorizationErrorHandler(manager, registrationId, mcpServerUrl, registrationRequest)` | `new OAuth2SyncAuthorizationErrorHandler(manager, registrationId)`, and `DcrMcpOAuth2ClientManager#setRegistrationRequestCustomizer(...)` |
+| `DefaultMcpOAuth2CimdClientManager#setClientRegistrationCustomizer(Function<ClientRegistration, ClientRegistration>)` | `CimdMcpOAuth2ClientManager#setClientRegistrationCustomizer(Customizer<ClientRegistration.Builder>)`                                       |
+
+`DcrMcpOAuth2ClientManager` also has a `setClientRegistrationCustomizer(Customizer<ClientRegistration.Builder>)`.
+
+`OAuth2SyncAuthorizationErrorHandler` has no default fallback base URL, where `OAuth2DcrSyncAuthorizationErrorHandler`
+used `http://localhost:8080`. If you create the handler yourself and the MCP client is called outside of a servlet
+request, call `setFallbackBaseUrl(...)`.
+
+To use both CIMD and DCR, wrap them: `new DelegatingMcpOAuth2ClientManager(cimdClientManager, dcrClientManager)`.
 
 ### `McpOAuth2ClientManager` methods
 
@@ -74,7 +87,7 @@ not need to register clients ahead of time: the transport customizers register t
 DCR, on the first HTTP 401 from the MCP server.
 
 To register a client with Dynamic Client Registration ahead of time, call `DcrMcpOAuth2ClientManager#registerClient`
-on startup:
+on startup, if the client does not exist yet:
 
 ```java
 @Bean
@@ -82,9 +95,13 @@ ApplicationRunner registerMcpClient(McpClientRegistrationRepository repository,
         McpMetadataDiscoveryService discoveryService, UrlValidator urlValidator) {
     var clientManager = new DcrMcpOAuth2ClientManager(repository,
             new DynamicClientRegistrationService(urlValidator), discoveryService, urlValidator);
-    return args -> clientManager.registerClient("my-mcp-server", "http://localhost:8090/mcp",
-            DynamicClientRegistrationRequest.authorizationCode(
-                    "http://localhost:8080/authorize/oauth2/code/my-mcp-server"));
+    return args -> {
+        if (repository.findByRegistrationId("my-mcp-server") == null) {
+            clientManager.registerClient("my-mcp-server", "http://localhost:8090/mcp",
+                    DynamicClientRegistrationRequest.authorizationCode(
+                            "http://localhost:8080/authorize/oauth2/code/my-mcp-server"));
+        }
+    };
 }
 ```
 

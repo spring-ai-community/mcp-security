@@ -39,8 +39,11 @@ import org.springframework.web.util.UriComponentsBuilder;
  * through an {@link McpOAuth2ClientManager}.
  * <ul>
  * <li>On a {@code 401}, it obtains a client from the manager, then throws
- * {@link ClientAuthorizationRequiredException}. When the client already exists, or the
- * manager does not support the authorization server, it returns {@code false}.</li>
+ * {@link ClientAuthorizationRequiredException}. When the client already exists, the
+ * access token was rejected, for example because it expired or was revoked: it throws
+ * {@link ClientAuthorizationRequiredException} so that the user authorizes the client
+ * again. When the manager does not support the authorization server, or the base URL
+ * cannot be resolved, it returns {@code false}.</li>
  * <li>On a {@code 403} with {@code insufficient_scope}, it adds the scopes to the
  * registration, then throws {@link ClientAuthorizationRequiredException}. Without new
  * scopes, it returns {@code false}.</li>

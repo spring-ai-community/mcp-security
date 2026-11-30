@@ -16,11 +16,7 @@
 
 package org.springaicommunity.mcp.security.client.boot;
 
-import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HttpClientTransportCustomizer;
-import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.modern.OAuth2HttpClientMcpTransportCustomizer;
-
 import org.springframework.boot.context.properties.ConfigurationProperties;
-import org.springframework.security.oauth2.client.registration.ClientRegistration;
 
 /**
  * Configuration properties for MCP OAuth2 Client.
@@ -33,10 +29,8 @@ public class McpOAuth2ClientProperties {
 	public static final String CONFIG_PREFIX = "spring.ai.mcp.client.authorization";
 
 	/**
-	 * Allow communicating with MCP Servers and Authorization Servers on loopback
-	 * interfaces, including localhost, 127.0.0.1 and [::1].
-	 * <p>
-	 * For development use only.
+	 * Whether to allow MCP servers and authorization servers on loopback addresses, such
+	 * as localhost, 127.0.0.1 and [::1]. For development only.
 	 */
 	private boolean allowLoopbackAddresses = false;
 
@@ -68,17 +62,21 @@ public class McpOAuth2ClientProperties {
 		this.cimd = cimd;
 	}
 
+	/**
+	 * Dynamic Client Registration (DCR) configuration.
+	 */
 	public static class DynamicClientRegistration {
 
+		/**
+		 * Whether to register clients with Dynamic Client Registration (DCR). When CIMD
+		 * is also enabled, CIMD is tried first.
+		 */
 		private boolean enabled = false;
 
 		public boolean isEnabled() {
 			return enabled;
 		}
 
-		/**
-		 * Enable dynamic client registration. Defaults to {@code false}.
-		 */
 		public void setEnabled(boolean enabled) {
 			this.enabled = enabled;
 		}
@@ -91,18 +89,11 @@ public class McpOAuth2ClientProperties {
 	public static class Cimd {
 
 		/**
-		 * Enable Client ID Metadata Documents (CIMD) for client registration. Defaults to
-		 * {@code true}.
-		 * <p>
-		 * If false, ensure one of the following is true:
-		 * <ul>
-		 * <li>There is a single {@link ClientRegistration} under
-		 * {@code spring.security.oauth2.client.registration}</li>
-		 * <li>OR {@link DynamicClientRegistration#setEnabled} is set to {@code true}</li>
-		 * <li>OR you provide your own {@link OAuth2HttpClientTransportCustomizer} bean
-		 * for legacy connections, or {@link OAuth2HttpClientMcpTransportCustomizer} bean
-		 * for modern connections</li>
-		 * </ul>
+		 * Whether to register clients with Client ID Metadata Documents (CIMD). When both
+		 * CIMD and DCR are disabled, declare a single client registration under
+		 * spring.security.oauth2.client.registration, or provide your own
+		 * OAuth2HttpClientTransportCustomizer or OAuth2HttpClientMcpTransportCustomizer
+		 * bean.
 		 */
 		private boolean enabled = true;
 
