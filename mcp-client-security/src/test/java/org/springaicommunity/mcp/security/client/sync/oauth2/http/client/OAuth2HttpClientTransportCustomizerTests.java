@@ -22,6 +22,7 @@ import java.util.Map;
 
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.client.transport.customizer.McpHttpClientTransportAuthorizationErrorHandler;
+import io.modelcontextprotocol.client.transport.customizer.McpSyncHttpClientRequestCustomizer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -68,6 +69,21 @@ class OAuth2HttpClientTransportCustomizerTests {
 			assertThat(getBuilderField(builder, "authorizationErrorHandler",
 					McpHttpClientTransportAuthorizationErrorHandler.class))
 				.isNotSameAs(McpHttpClientTransportAuthorizationErrorHandler.NOOP);
+		}
+
+		@Test
+		@DisplayName("Keeps the request customizers already registered on the builder")
+		void keepsExistingRequestCustomizers() {
+			var customizer = new OAuth2HttpClientTransportCustomizer(authorizedClientManager,
+					clientRegistrationRepository, mcpOAuth2ClientManager);
+			McpSyncHttpClientRequestCustomizer existing = (builder, method, endpoint, body, context) -> {
+			};
+			var builder = HttpClientStreamableHttpTransport.builder("https://mcp.example.com")
+				.addHttpRequestCustomizer(existing);
+
+			customizer.customize("my-server", builder);
+
+			assertThat(getBuilderField(builder, "httpRequestCustomizers", List.class)).hasSize(2);
 		}
 
 		@Test
