@@ -34,11 +34,10 @@ import org.springframework.security.web.SecurityFilterChain;
 class SecurityConfiguration {
 
 	@Bean
-	SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
-		return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-			.with(McpClientOAuth2Configurer.mcpClientOAuth2(), Customizer.withDefaults())
-			.csrf(CsrfConfigurer::disable)
-			.build();
+	Customizer<HttpSecurity> securityCustomizer() {
+		return http -> {
+			http.authorizeHttpRequests(authz -> authz.requestMatchers("/", "/error").permitAll());
+		};
 	}
 
 }
