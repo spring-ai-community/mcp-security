@@ -160,7 +160,7 @@ class McpOAuth2ClientConfigurations {
 				name = "dynamic-client-registration.enabled", havingValue = "true", matchIfMissing = false)
 		@ConditionalOnBean({ DynamicClientRegistrationService.class, McpMetadataDiscoveryService.class,
 				UrlValidator.class })
-		DelegatingMcpOAuth2ClientManager defaultmcpOauth2ClientManager(
+		DelegatingMcpOAuth2ClientManager mcpOAuth2ClientManager(
 				McpClientRegistrationRepository mcpClientRegistrationRepository,
 				DynamicClientRegistrationService dynamicClientRegistrationService,
 				McpMetadataDiscoveryService mcpMetadataDiscoveryService, UrlValidator urlValidator) {
@@ -244,7 +244,8 @@ class McpOAuth2ClientConfigurations {
 		@Bean
 		@Order(Ordered.HIGHEST_PRECEDENCE)
 		McpClientCustomizer<McpClient.SyncSpec> mcpClientTransportContextProviderCustomizer() {
-			return (name, client) -> client.transportContextProvider(new AuthenticationMcpTransportContextProvider());
+			var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+			return (name, client) -> client.transportContextProvider(transportContextProvider);
 		}
 
 	}

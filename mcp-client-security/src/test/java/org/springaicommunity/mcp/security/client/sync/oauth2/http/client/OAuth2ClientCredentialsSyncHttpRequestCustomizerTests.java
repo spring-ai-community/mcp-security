@@ -70,6 +70,17 @@ class OAuth2ClientCredentialsSyncHttpRequestCustomizerTests {
 	}
 
 	@Test
+	void replacesExistingAuthorizationHeader() {
+		when(this.accessTokenResolver.resolve()).thenReturn(accessToken());
+		this.requestBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer other-token");
+
+		this.customizer.customize(this.requestBuilder, "POST", ENDPOINT, "{}", McpTransportContext.EMPTY);
+
+		assertThat(this.requestBuilder.build().headers().allValues(HttpHeaders.AUTHORIZATION))
+			.containsExactly("Bearer test-access-token");
+	}
+
+	@Test
 	void authorizationFailure() {
 		when(this.accessTokenResolver.resolve()).thenThrow(new IllegalArgumentException("not supported"));
 

@@ -57,7 +57,7 @@ public class OAuth2ClientCredentialsSyncHttpRequestCustomizer implements McpSync
 	public void customize(HttpRequest.Builder builder, String method, URI endpoint, String body,
 			McpTransportContext context) {
 		var accessToken = this.accessTokenResolver.resolve();
-		builder.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken.getTokenValue());
+		builder.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken.getTokenValue());
 	}
 
 }
