@@ -3,15 +3,19 @@ package org.springaicommunity.mcp.security.server.oauth2.authentication;
 import java.io.IOException;
 
 import jakarta.servlet.ServletException;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.server.oauth2.metadata.ResourceIdentifier;
 
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
-import org.springframework.security.core.AuthenticationException;
+import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.oauth2.server.resource.BearerTokenErrors;
+import org.springframework.security.oauth2.server.resource.InvalidBearerTokenException;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
 
 class BearerResourceMetadataTokenAuthenticationEntryPointTest {
 
@@ -19,80 +23,81 @@ class BearerResourceMetadataTokenAuthenticationEntryPointTest {
 
 	private final MockHttpServletResponse response = new MockHttpServletResponse();
 
-	private final ResourceIdentifier resourceIdentifier = new ResourceIdentifier("/mcp");
-
 	private final BearerResourceMetadataTokenAuthenticationEntryPoint entryPoint = new BearerResourceMetadataTokenAuthenticationEntryPoint(
-			resourceIdentifier);
+			new ResourceIdentifier("/mcp"));
+
+	@BeforeEach
+	void setUp() {
+		this.request.setScheme("https");
+		this.request.setServerName("example.com");
+		this.request.setServerPort(443);
+	}
 
 	@Test
-	void commendThenWwwAuthenticateHeader() throws ServletException, IOException {
-		AuthenticationException authException = mock(AuthenticationException.class);
-		request.setScheme("https");
-		request.setServerName("example.com");
-		request.setServerPort(443);
+	void commenceThenWwwAuthenticateHeader() throws ServletException, IOException {
+		this.entryPoint.commence(this.request, this.response, new BadCredentialsException("unauthenticated"));
 
-		entryPoint.commence(request, response, authException);
-
-		String headerValue = response.getHeader(HttpHeaders.WWW_AUTHENTICATE);
-
-		assertThat(headerValue)
-			.contains("Bearer resource_metadata=https://example.com/.well-known/oauth-protected-resource/mcp");
+		assertThat(this.response.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
+		assertThat(this.response.getHeaders(HttpHeaders.WWW_AUTHENTICATE)).containsExactly(
+				"Bearer resource_metadata=\"https://example.com/.well-known/oauth-protected-resource/mcp\"");
 	}
 
 	@Test
 	void commenceWithCustomContextPathThenWwwAuthenticateHeader() throws Exception {
-		request.setContextPath("/foo");
-		request.setScheme("https");
-		request.setServerName("example.com");
-		request.setServerPort(443);
-		request.setRequestURI("/foo/some/endpoint");
+		this.request.setContextPath("/foo");
+		this.request.setRequestURI("/foo/some/endpoint");
 
-		AuthenticationException authException = mock(AuthenticationException.class);
+		this.entryPoint.commence(this.request, this.response, new BadCredentialsException("unauthenticated"));
 
-		entryPoint.commence(request, response, authException);
-
-		String headerValue = response.getHeader(HttpHeaders.WWW_AUTHENTICATE);
-
-		assertThat(headerValue)
-			.contains("Bearer resource_metadata=https://example.com/foo/.well-known/oauth-protected-resource/mcp");
-
+		assertThat(this.response.getHeaders(HttpHeaders.WWW_AUTHENTICATE)).containsExactly(
+				"Bearer resource_metadata=\"https://example.com/foo/.well-known/oauth-protected-resource/mcp\"");
 	}
 
 	@Test
 	void commenceWithDefaultContextPathThenWwwAuthenticateHeader() throws Exception {
-		request.setContextPath("");
-		request.setScheme("https");
-		request.setServerName("example.com");
-		request.setServerPort(443);
-		request.setRequestURI("/some/endpoint");
+		this.request.setContextPath("");
+		this.request.setRequestURI("/some/endpoint");
 
-		AuthenticationException authException = mock(AuthenticationException.class);
+		this.entryPoint.commence(this.request, this.response, new BadCredentialsException("unauthenticated"));
 
-		entryPoint.commence(request, response, authException);
-
-		String headerValue = response.getHeader(HttpHeaders.WWW_AUTHENTICATE);
-
-		assertThat(headerValue)
-			.contains("Bearer resource_metadata=https://example.com/.well-known/oauth-protected-resource/mcp");
+		assertThat(this.response.getHeaders(HttpHeaders.WWW_AUTHENTICATE)).containsExactly(
+				"Bearer resource_metadata=\"https://example.com/.well-known/oauth-protected-resource/mcp\"");
 	}
 
 	@Test
-	void commenceWithBearerHeaderExistingThenWwwAuthenticateHeader() throws Exception {
-		request.setContextPath("");
-		request.setScheme("https");
-		request.setServerName("example.com");
-		request.setServerPort(443);
-		request.setRequestURI("/some/endpoint");
-		response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+	void commenceWithQueryThenResourceMetadataHasNoQuery() throws Exception {
+		this.request.setRequestURI("/mcp");
+		this.request.setQueryString("foo=bar");
 
-		AuthenticationException authException = mock(AuthenticationException.class);
+		this.entryPoint.commence(this.request, this.response, new BadCredentialsException("unauthenticated"));
 
-		entryPoint.commence(request, response, authException);
+		assertThat(this.response.getHeaders(HttpHeaders.WWW_AUTHENTICATE)).containsExactly(
+				"Bearer resource_metadata=\"https://example.com/.well-known/oauth-protected-resource/mcp\"");
+	}
 
-		String headerValue = response.getHeader(HttpHeaders.WWW_AUTHENTICATE);
+	@Test
+	void commenceWithInvalidTokenThenAllParametersQuoted() throws Exception {
+		this.entryPoint.commence(this.request, this.response, new InvalidBearerTokenException("token expired"));
 
-		assertThat(headerValue)
-			.contains("Bearer resource_metadata=https://example.com/.well-known/oauth-protected-resource/mcp");
+		assertThat(this.response.getStatus()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
+		assertThat(this.response.getHeaders(HttpHeaders.WWW_AUTHENTICATE))
+			.containsExactly("Bearer error=\"invalid_token\", error_description=\"token expired\", "
+					+ "error_uri=\"https://tools.ietf.org/html/rfc6750#section-3.1\", "
+					+ "resource_metadata=\"https://example.com/.well-known/oauth-protected-resource/mcp\"");
+	}
+
+	@Test
+	void commenceWithInsufficientScopeThenAllParametersQuoted() throws Exception {
+		var authException = new OAuth2AuthenticationException(
+				BearerTokenErrors.insufficientScope("missing scope", "mcp:read mcp:write"));
+
+		this.entryPoint.commence(this.request, this.response, authException);
+
+		assertThat(this.response.getStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
+		assertThat(this.response.getHeaders(HttpHeaders.WWW_AUTHENTICATE))
+			.containsExactly("Bearer error=\"insufficient_scope\", error_description=\"missing scope\", "
+					+ "error_uri=\"https://tools.ietf.org/html/rfc6750#section-3.1\", scope=\"mcp:read mcp:write\", "
+					+ "resource_metadata=\"https://example.com/.well-known/oauth-protected-resource/mcp\"");
 	}
 
 }

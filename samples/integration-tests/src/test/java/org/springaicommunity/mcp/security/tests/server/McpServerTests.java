@@ -59,7 +59,7 @@ class McpServerTests {
 		assertThat(response).hasStatus(HttpStatus.UNAUTHORIZED);
 		assertThat(response).headers()
 			.hasSingleValue("WWW-Authenticate",
-					"Bearer resource_metadata=http://localhost:%s/ctx/.well-known/oauth-protected-resource/mcp"
+					"Bearer resource_metadata=\"http://localhost:%s/ctx/.well-known/oauth-protected-resource/mcp\""
 						.formatted(serverPort));
 	}
 
