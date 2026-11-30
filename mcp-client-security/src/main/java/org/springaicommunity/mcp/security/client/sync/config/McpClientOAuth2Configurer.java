@@ -16,7 +16,6 @@
 
 package org.springaicommunity.mcp.security.client.sync.config;
 
-import java.util.HashMap;
 import java.util.Map;
 
 import org.jspecify.annotations.Nullable;
@@ -25,35 +24,23 @@ import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.oauth2.IssuerValidatingAuthorizationCodeAuthenticationProvider;
 import org.springaicommunity.mcp.security.client.sync.oauth2.McpResourceAuthorizationRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.McpResourceParametersConverter;
-import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrMcpOAuth2ClientManager;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientAlreadyExistsException;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrNotSupportedException;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationRequest;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd.web.OAuth2CimdEndpointFilter;
-import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
-import org.springaicommunity.mcp.security.common.url.UrlValidator;
 
 import org.springframework.beans.factory.BeanFactoryUtils;
 import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.context.ApplicationContext;
-import org.springframework.context.ConfigurableApplicationContext;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.oauth2.client.OAuth2ClientConfigurer;
 import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
-import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
 import org.springframework.security.web.access.ExceptionTranslationFilter;
 import org.springframework.util.Assert;
-import org.springframework.util.ClassUtils;
 import org.springframework.util.StringUtils;
 
 /**
@@ -73,32 +60,15 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 
 	private static final Logger log = LoggerFactory.getLogger(McpClientOAuth2Configurer.class);
 
-	private static final String REDIRECT_URI_TEMPLATE = "{baseUrl}/authorize/oauth2/code/{registrationId}";
-
 	private Customizer<OAuth2ClientConfigurer<HttpSecurity>> oauth2ClientCustomizer = Customizer.withDefaults();
-
-	private final Map<String, String> mcpRegistrations = new HashMap<>();
-
-	public @Nullable String baseUrl = null;
-
-	private final boolean canListenForWebServerInitialized;
-
-	private @Nullable UrlValidator urlValidator = null;
 
 	private boolean cimdEnabled = true;
 
 	private boolean issParameterValidation = true;
 
-	public McpClientOAuth2Configurer() {
-		this.canListenForWebServerInitialized = ClassUtils.isPresent(
-				"org.springframework.boot.web.server.servlet.context.ServletWebServerInitializedEvent",
-				getClass().getClassLoader());
-	}
-
 	@Override
 	public void init(HttpSecurity http) {
 		var clientRegistrationRepository = getClientRegistrationRepository(http);
-		registerMcpClients(http, clientRegistrationRepository);
 
 		http.oauth2Client(oauth2Client -> {
 			if (this.issParameterValidation) {
@@ -151,38 +121,6 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 	}
 
 	/**
-	 * Register OAuth2 Client for this given MCP Server. Note that, if no
-	 * {@link #baseUrl(String)} is set, the registration will happen only after the web
-	 * server starts. This is required to infer the correct base URL for all redirect URLs
-	 * when dynamically registering clients. This may lead to a race-condition if an MCP
-	 * Client is called before the dynamic clients are registered.
-	 * <p>
-	 * This assumes that a {@link DcrMcpOAuth2ClientManager} is available. If not, a
-	 * short-lived instance will be created with the appropriate beans from the context.
-	 * @param registrationId the id used for
-	 * {@link ClientRegistration#getRegistrationId()}
-	 * @param mcpServerUrl the URL of the MCP server
-	 * @return The {@link McpClientOAuth2Configurer} for further configuration
-	 */
-	public McpClientOAuth2Configurer registerMcpOAuth2Client(String registrationId, String mcpServerUrl) {
-		Assert.notNull(registrationId, "registration cannot be null");
-		Assert.notNull(mcpServerUrl, "mcpServerUrl cannot be null");
-		this.mcpRegistrations.put(registrationId, mcpServerUrl);
-		return this;
-	}
-
-	/**
-	 * The base URL to be used to construct redirect URIs for dynamically registered
-	 * clients. If not set, it will default to {@code http://localhost:{port}}.
-	 * @param baseUrl the base URL of the application
-	 * @return The {@link McpClientOAuth2Configurer} for further configuration
-	 */
-	public McpClientOAuth2Configurer baseUrl(String baseUrl) {
-		this.baseUrl = baseUrl;
-		return this;
-	}
-
-	/**
 	 * Enabled Client ID Metadata Document support. Registers a filter serving metadata
 	 * for this client.
 	 * @param cimdEnabled CIMD enabled if true, disabled otherwise.
@@ -213,71 +151,6 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 		return this;
 	}
 
-	/**
-	 * Sets the URL validator for MCP servers and auth servers.
-	 * @param urlValidator the URL validator.
-	 * @return The {@link McpClientOAuth2Configurer} for further configuration
-	 */
-	public McpClientOAuth2Configurer urlValidator(UrlValidator urlValidator) {
-		Assert.notNull(urlValidator, "urlValidator cannot be null");
-		this.urlValidator = urlValidator;
-		return this;
-	}
-
-	private void registerMcpClients(HttpSecurity http, ClientRegistrationRepository repository) {
-		if (this.mcpRegistrations.isEmpty()) {
-			return;
-		}
-		if (!(repository instanceof McpClientRegistrationRepository mcpClientRegistrationRepository)) {
-			throw new IllegalStateException(
-					"You can only register OAuth2 Clients for MCP Servers with an McpClientRegistrationRepository. "
-							+ "Found a bean of type [%s] instead. ".formatted(repository.getClass().getName())
-							+ "Ensure Spring Boot is not auto-configuring a repository for you, either by disabling OAuth2ClientAutoConfiguration "
-							+ "or by not using spring.security.oauth2.client.registration.* properties. "
-							+ "Alternatively, consider providing your own McpClientRegistrationRepository bean.");
-		}
-		var clientManager = getDcrClientManager(http, mcpClientRegistrationRepository);
-		if (this.baseUrl != null) {
-			doRegisterMcpClients(clientManager, this.baseUrl, this.mcpRegistrations);
-		}
-		else if (this.canListenForWebServerInitialized) {
-			var context = http.getSharedObject(ApplicationContext.class);
-			if (context instanceof ConfigurableApplicationContext configurableContext) {
-				registerClientsOnServerStartup(configurableContext, clientManager, this.mcpRegistrations);
-			}
-			else {
-				throw new IllegalStateException(
-						"The application context is not an instance of ConfigurableApplicationContext. Instead, it is [%s]. Consider using a baseUrl instead of relying on server port auto-detection."
-							.formatted(context.getClass().getName()));
-			}
-		}
-		else {
-			throw new IllegalStateException(
-					"The application seems to not allow Spring Boot MVC application. Consider using a baseUrl instead of relying on server port auto-detection.");
-		}
-	}
-
-	private static void doRegisterMcpClients(DcrMcpOAuth2ClientManager clientManager, String baseUrl,
-			Map<String, String> registrations) {
-		for (var entry : registrations.entrySet()) {
-			var registrationId = entry.getKey();
-			var mcpServerUrl = entry.getValue();
-			try {
-				var redirectUri = REDIRECT_URI_TEMPLATE.replace("{baseUrl}", baseUrl)
-					.replace("{registrationId}", registrationId);
-				clientManager.registerClient(registrationId, mcpServerUrl,
-						DynamicClientRegistrationRequest.authorizationCode(redirectUri));
-			}
-			catch (ClientAlreadyExistsException e) {
-				log.debug("Client registration [{}] already exists, skipping", registrationId);
-			}
-			catch (DcrNotSupportedException e) {
-				throw new IllegalStateException("Cannot register client [%s] for MCP server [%s]: %s"
-					.formatted(registrationId, mcpServerUrl, e.getMessage()), e);
-			}
-		}
-	}
-
 	private ClientRegistrationRepository getClientRegistrationRepository(HttpSecurity http) {
 		ClientRegistrationRepository clientRegistrationRepository = http
 			.getSharedObject(ClientRegistrationRepository.class);
@@ -289,59 +162,6 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 			http.setSharedObject(ClientRegistrationRepository.class, clientRegistrationRepository);
 		}
 		return clientRegistrationRepository;
-	}
-
-	private DcrMcpOAuth2ClientManager getDcrClientManager(HttpSecurity http,
-			McpClientRegistrationRepository repository) {
-		var clientManager = getOptionalBean(http, McpOAuth2ClientManager.class);
-		if (clientManager instanceof DcrMcpOAuth2ClientManager dcrClientManager) {
-			return dcrClientManager;
-		}
-		return new DcrMcpOAuth2ClientManager(repository, getDynamicClientRegistrationService(http),
-				getMcpMetadataDiscovery(http), getUrlValidator(http));
-	}
-
-	private McpMetadataDiscoveryService getMcpMetadataDiscovery(HttpSecurity http) {
-		McpMetadataDiscoveryService discovery = http.getSharedObject(McpMetadataDiscoveryService.class);
-		if (discovery == null) {
-			discovery = getOptionalBean(http, McpMetadataDiscoveryService.class);
-			if (discovery == null) {
-				discovery = new McpMetadataDiscoveryService(getUrlValidator(http));
-			}
-			http.setSharedObject(McpMetadataDiscoveryService.class, discovery);
-		}
-		return discovery;
-	}
-
-	private DynamicClientRegistrationService getDynamicClientRegistrationService(HttpSecurity http) {
-		DynamicClientRegistrationService clientRegistrationService = http
-			.getSharedObject(DynamicClientRegistrationService.class);
-		if (clientRegistrationService == null) {
-			clientRegistrationService = getOptionalBean(http, DynamicClientRegistrationService.class);
-			if (clientRegistrationService == null) {
-				clientRegistrationService = new DynamicClientRegistrationService(getUrlValidator(http));
-			}
-			http.setSharedObject(DynamicClientRegistrationService.class, clientRegistrationService);
-		}
-		return clientRegistrationService;
-	}
-
-	private UrlValidator getUrlValidator(HttpSecurity http) {
-		var urlValidator = this.urlValidator;
-		var sharedUrlValidator = http.getSharedObject(UrlValidator.class);
-		if (urlValidator != null && sharedUrlValidator == null) {
-			http.setSharedObject(UrlValidator.class, urlValidator);
-		}
-		urlValidator = urlValidator != null ? urlValidator : sharedUrlValidator;
-		if (urlValidator == null) {
-			urlValidator = getOptionalBean(http, UrlValidator.class);
-			if (urlValidator == null) {
-				urlValidator = new DefaultUrlValidator();
-			}
-			http.setSharedObject(UrlValidator.class, urlValidator);
-
-		}
-		return urlValidator;
 	}
 
 	/**
@@ -357,21 +177,6 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 							+ StringUtils.collectionToCommaDelimitedString(beansMap.keySet()));
 		}
 		return (!beansMap.isEmpty() ? beansMap.values().iterator().next() : null);
-	}
-
-	/**
-	 * Delay the registration of clients until the server has started. This allows us to
-	 * get the port of the running server for redirect urls.
-	 */
-	private static void registerClientsOnServerStartup(ConfigurableApplicationContext context,
-			DcrMcpOAuth2ClientManager clientManager, Map<String, String> registrations) {
-		context.addApplicationListener(event -> {
-			if (event instanceof org.springframework.boot.web.server.servlet.context.ServletWebServerInitializedEvent webServerEvent) {
-				var port = webServerEvent.getWebServer().getPort();
-				var baseUrl = "http://localhost:" + port;
-				doRegisterMcpClients(clientManager, baseUrl, registrations);
-			}
-		});
 	}
 
 	public static McpClientOAuth2Configurer mcpClientOAuth2() {
