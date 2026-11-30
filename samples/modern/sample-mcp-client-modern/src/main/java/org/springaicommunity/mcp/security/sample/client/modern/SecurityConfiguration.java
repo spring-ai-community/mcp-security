@@ -23,8 +23,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
-import org.springframework.security.web.SecurityFilterChain;
 
 /**
  * @author Daniel Garnier-Moiroux
@@ -36,7 +34,8 @@ class SecurityConfiguration {
 	@Bean
 	Customizer<HttpSecurity> securityCustomizer() {
 		return http -> {
-			http.authorizeHttpRequests(authz -> authz.requestMatchers("/", "/error").permitAll());
+			http.authorizeHttpRequests(authz -> authz.requestMatchers("/", "/error").permitAll())
+				.with(McpClientOAuth2Configurer.mcpClientOAuth2(), Customizer.withDefaults());
 		};
 	}
 

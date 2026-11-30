@@ -641,11 +641,14 @@ spring.ai.mcp.client.authorization.allow-loopback-addresses=true
 CIMD is an alternative to DCR where the client uses a URL as its `client_id`. This URL points to a JSON
 metadata document hosted by the client itself. The authorization server fetches that document when processing
 an authorization request.
-There is no auto-configuration support for CIMD, so you need to manually declare a filter chain, and add the supporting
-beans explicilty.
 
+With `mcp-client-security-spring-boot`, CIMD is enabled by default
+(`spring.ai.mcp.client.authorization.cimd.enabled=true`). The auto-configuration provides a
+`CimdMcpOAuth2ClientManager`, wrapped with the DCR manager in a `DelegatingMcpOAuth2ClientManager` when DCR is also
+enabled, and passes it to the transport customizers.
 
-Add `McpClientOAuth2Configurer` to your security filter chain with CIMD enabled (this is the default):
+The application must serve the client metadata document. Add `McpClientOAuth2Configurer` to your security filter
+chain, with CIMD enabled (this is the default). The auto-configuration does not do it for you:
 
 ```java
 @Bean
@@ -659,7 +662,7 @@ SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 
 This registers a filter that serves the client metadata document at `/{registrationId}/client-id-metadata.json`, valid for any `{registrationId}`.
 
-Then declare a `CimdMcpOAuth2ClientManager` bean and pass it to `OAuth2HttpClientTransportCustomizer`,
+Without Spring Boot, declare a `CimdMcpOAuth2ClientManager` bean and pass it to `OAuth2HttpClientTransportCustomizer`,
 instead of a DCR manager. To use a client ID metadata document when the authorization server supports it, and
 Dynamic Client Registration otherwise, wrap both managers in a `DelegatingMcpOAuth2ClientManager`:
 `new DelegatingMcpOAuth2ClientManager(cimdClientManager, dcrClientManager)`.
