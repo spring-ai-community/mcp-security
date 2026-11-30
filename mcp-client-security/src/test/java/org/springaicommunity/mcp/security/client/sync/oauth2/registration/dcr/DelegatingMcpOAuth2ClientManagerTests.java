@@ -119,4 +119,11 @@ class DelegatingMcpOAuth2ClientManagerTests {
 		assertThatIllegalArgumentException().isThrownBy(() -> new DelegatingMcpOAuth2ClientManager(List.of()));
 	}
 
+	@Test
+	@SuppressWarnings("NullAway") // intentionally passing null to verify it is rejected
+	void rejectsNullDelegates() {
+		assertThatIllegalArgumentException().isThrownBy(() -> new DelegatingMcpOAuth2ClientManager(this.first, null))
+			.withMessage("delegates cannot contain null elements");
+	}
+
 }

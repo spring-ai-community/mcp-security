@@ -99,7 +99,8 @@ public class OAuth2SyncAuthorizationErrorHandler implements McpHttpClientTranspo
 	 */
 	public void setFallbackBaseUrl(String fallbackBaseUrl) {
 		Assert.hasText(fallbackBaseUrl, "fallbackBaseUrl must not be empty");
-		this.fallbackBaseUrl = fallbackBaseUrl;
+		this.fallbackBaseUrl = fallbackBaseUrl.endsWith("/")
+				? fallbackBaseUrl.substring(0, fallbackBaseUrl.length() - 1) : fallbackBaseUrl;
 	}
 
 	@Override
