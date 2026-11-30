@@ -63,7 +63,7 @@ public class OAuth2AuthorizationCodeSyncHttpRequestCustomizer implements McpSync
 			return;
 		}
 		log.debug("Adding token to header");
-		builder.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken.getTokenValue());
+		builder.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken.getTokenValue());
 	}
 
 	/**

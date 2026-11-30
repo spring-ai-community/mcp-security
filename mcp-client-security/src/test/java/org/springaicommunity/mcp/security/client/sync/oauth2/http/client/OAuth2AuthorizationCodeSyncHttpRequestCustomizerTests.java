@@ -80,6 +80,17 @@ class OAuth2AuthorizationCodeSyncHttpRequestCustomizerTests {
 	}
 
 	@Test
+	void replacesExistingAuthorizationHeader() {
+		when(this.accessTokenResolver.resolve(CONTEXT)).thenReturn(accessToken());
+		this.requestBuilder.header(HttpHeaders.AUTHORIZATION, "Bearer other-token");
+
+		this.customizer.customize(this.requestBuilder, "POST", ENDPOINT, "{}", CONTEXT);
+
+		assertThat(this.requestBuilder.build().headers().allValues(HttpHeaders.AUTHORIZATION))
+			.containsExactly("Bearer test-access-token");
+	}
+
+	@Test
 	void noToken() {
 		when(this.accessTokenResolver.resolve(CONTEXT)).thenReturn(null);
 

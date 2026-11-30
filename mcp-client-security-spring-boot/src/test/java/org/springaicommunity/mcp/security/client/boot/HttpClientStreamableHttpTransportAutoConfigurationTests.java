@@ -116,7 +116,7 @@ class HttpClientStreamableHttpTransportAutoConfigurationTests {
 				var transportBuilder = mock(HttpClientStreamableHttpTransport.Builder.class);
 				customizers.get(0).customize("test", transportBuilder);
 				verify(transportBuilder)
-					.httpRequestCustomizer(any(OAuth2AuthorizationCodeSyncHttpRequestCustomizer.class));
+					.addHttpRequestCustomizer(any(OAuth2AuthorizationCodeSyncHttpRequestCustomizer.class));
 			});
 	}
 

@@ -253,7 +253,7 @@ class ModernTests {
 
 	@Test
 	@DisplayName("When the MCP server rejects every access token, the user authorizes again only once")
-	@Disabled("enable when implementing https://github.com/spring-ai-community/mcp-security/issues/104")
+	@Disabled("enable when implementing https://github.com/spring-ai-community/mcp-security/issues/143")
 	void allAccessTokensRejected() throws IOException {
 		var registrationId = UUID.randomUUID().toString();
 		ensureAuthServerLogin();
