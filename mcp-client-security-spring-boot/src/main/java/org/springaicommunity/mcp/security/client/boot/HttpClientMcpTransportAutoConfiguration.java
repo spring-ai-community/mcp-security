@@ -153,7 +153,9 @@ class HttpClientMcpTransportAutoConfiguration {
 	@Order(Ordered.HIGHEST_PRECEDENCE)
 	@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 	McpClientCustomizer<McpClient.SyncBuilder> mcpClientModernTransportContextProviderCustomizer() {
-		return (name, client) -> client.transportContextProvider(new AuthenticationMcpTransportContextProvider());
+		// Modern clients can be created for each request: create the provider once
+		var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+		return (name, client) -> client.transportContextProvider(transportContextProvider);
 	}
 
 }

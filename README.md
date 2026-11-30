@@ -5,7 +5,8 @@
 
 Security and Authorization support for Model Context Protocol in Spring AI.
 
-> ⚠️ Versions 0.1.x of `mcp-security` only work Spring AI's 2.0.x branch. For Spring AI 1.1.x, use version `0.0.6`.
+> ⚠️ Versions 0.2.x of `mcp-security` require Spring AI 2.1.x. For Spring AI 2.0.x, use version `0.1.14`. For Spring AI
+> 1.1.x, use version `0.0.6`.
 
 ## Table of Contents
 
@@ -964,7 +965,7 @@ spring.ai.mcp.client.streamable-http.connections.my-server.protocol=MODERN
 Modern connections use `HttpClientMcpTransport` instead of `HttpClientStreamableHttpTransport`. With
 `mcp-client-security-spring-boot`, the `OAuth2HttpClientMcpTransportCustomizer` is auto-configured for modern
 connections, next to the `OAuth2HttpClientTransportCustomizer` for legacy connections. An application can talk to
-legacy and modern servers at the same time. The modern auto-configuration backs off with Spring AI 2.0.
+legacy and modern servers at the same time.
 
 To configure it manually, expose an `OAuth2HttpClientMcpTransportCustomizer` bean. It takes the same constructor
 arguments as `OAuth2HttpClientTransportCustomizer`. Without the Boot auto-configuration, also set the

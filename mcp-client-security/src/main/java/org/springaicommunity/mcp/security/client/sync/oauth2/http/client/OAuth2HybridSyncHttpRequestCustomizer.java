@@ -73,7 +73,7 @@ public class OAuth2HybridSyncHttpRequestCustomizer implements McpSyncHttpClientR
 			McpTransportContext context) {
 		var accessToken = getAccessToken(context);
 		log.debug("Obtained access token");
-		builder.header(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken.getTokenValue());
+		builder.setHeader(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken.getTokenValue());
 	}
 
 	public OAuth2AccessToken getAccessToken(McpTransportContext context) {

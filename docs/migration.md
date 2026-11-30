@@ -2,6 +2,10 @@
 
 ## 0.1.14 -> 0.2.0
 
+### Spring AI 2.1
+
+0.2.0 requires Spring AI 2.1.x. Spring AI 2.0.x is no longer supported: stay on 0.1.14 with Spring AI 2.0.x.
+
 ### Properties
 
 | 0.1.14                                                                          | 0.2.0                                                      |
@@ -74,6 +78,9 @@ If you implement or call the client manager directly:
 `registerClient` now throws `ClientAlreadyExistsException` when the client exists, and
 `ClientRegistrationNotSupportedException` (`CimdNotSupportedException`, `DcrNotSupportedException`) when the
 authorization server does not support that registration method.
+
+`DynamicClientRegistrationService#register` now throws the checked `DcrNotSupportedException` when the authorization
+server has no `registration_endpoint`, instead of `IllegalStateException`. Callers must catch or declare it.
 
 ### `McpClientRegistrationRepository`
 
