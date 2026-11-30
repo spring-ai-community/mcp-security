@@ -24,6 +24,7 @@ import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.security.autoconfigure.web.servlet.ConditionalOnDefaultServletWebSecurity;
 import org.springframework.boot.security.autoconfigure.web.servlet.ConditionalOnDefaultWebSecurity;
 import org.springframework.boot.security.autoconfigure.web.servlet.SecurityFilterProperties;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerAutoConfiguration;
@@ -61,7 +62,7 @@ import static org.springframework.security.config.Customizer.withDefaults;
  * @author Daniel Garnier-Moiroux
  */
 @AutoConfiguration(before = OAuth2AuthorizationServerAutoConfiguration.class)
-@ConditionalOnDefaultWebSecurity
+@ConditionalOnDefaultServletWebSecurity
 @EnableConfigurationProperties({ OAuth2AuthorizationServerProperties.class,
 		McpOAuth2AuthorizationServerProperties.class })
 class McpAuthorizationServerAutoConfiguration {
