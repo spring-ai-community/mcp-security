@@ -37,6 +37,8 @@ import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplicat
 import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 
@@ -143,8 +145,12 @@ class HttpClientMcpTransportAutoConfiguration {
 	 * user and servlet request. Counterpart of the legacy
 	 * {@code mcpClientTransportContextProviderCustomizer} in
 	 * {@link McpOAuth2ClientAutoConfiguration}.
+	 * <p>
+	 * Runs first, so that a user-defined customizer can set another transport context
+	 * provider.
 	 */
 	@Bean
+	@Order(Ordered.HIGHEST_PRECEDENCE)
 	@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
 	McpClientCustomizer<McpClient.SyncBuilder> mcpClientModernTransportContextProviderCustomizer() {
 		return (name, client) -> client.transportContextProvider(new AuthenticationMcpTransportContextProvider());

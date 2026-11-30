@@ -63,6 +63,9 @@ class HttpClientMcpTransportAutoConfigurationTests {
 	private static final ResolvableType LEGACY_TRANSPORT_CUSTOMIZER_CLASS = ResolvableType
 		.forClassWithGenerics(McpClientCustomizer.class, HttpClientStreamableHttpTransport.Builder.class);
 
+	private static final ResolvableType CLIENT_CUSTOMIZER_CLASS = ResolvableType
+		.forClassWithGenerics(McpClientCustomizer.class, McpClient.SyncBuilder.class);
+
 	private final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
 		.withConfiguration(AutoConfigurations.of(McpOAuth2ClientAutoConfiguration.class,
 				HttpClientMcpTransportAutoConfiguration.class));
@@ -236,6 +239,16 @@ class HttpClientMcpTransportAutoConfigurationTests {
 	}
 
 	@Test
+	void transportContextProviderCustomizerRunsBeforeUserCustomizers() {
+		this.contextRunner.withUserConfiguration(CustomClientCustomizerConfiguration.class).run(context -> {
+			var customizers = context.getBeanProvider(CLIENT_CUSTOMIZER_CLASS).orderedStream().toList();
+			assertThat(customizers).containsExactly(
+					context.getBean("mcpClientModernTransportContextProviderCustomizer"),
+					context.getBean(CustomClientCustomizerConfiguration.class).customCustomizer);
+		});
+	}
+
+	@Test
 	void transportContextProviderCustomizerNotWebApplication() {
 		new ApplicationContextRunner()
 			.withConfiguration(AutoConfigurations.of(McpOAuth2ClientAutoConfiguration.class,
@@ -361,6 +374,20 @@ class HttpClientMcpTransportAutoConfigurationTests {
 
 		@Bean
 		OAuth2HttpClientMcpTransportCustomizer oAuth2HttpClientMcpTransportCustomizer() {
+			return this.customCustomizer;
+		}
+
+	}
+
+	@Configuration
+	@Import(CustomOAuth2AuthorizedClientManagerConfiguration.class)
+	static class CustomClientCustomizerConfiguration {
+
+		final McpClientCustomizer<McpClient.SyncBuilder> customCustomizer = (name, builder) -> {
+		};
+
+		@Bean
+		McpClientCustomizer<McpClient.SyncBuilder> customClientCustomizer() {
 			return this.customCustomizer;
 		}
 
