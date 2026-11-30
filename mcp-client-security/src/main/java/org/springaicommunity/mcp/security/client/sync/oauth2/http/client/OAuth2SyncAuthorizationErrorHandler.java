@@ -43,9 +43,11 @@ import org.springframework.web.util.UriComponentsBuilder;
  * On a 401 Unauthorized response, the handler registers a client with information from
  * the {@code WWW-Authenticate} header. How the client is registered depends on the
  * {@link McpOAuth2ClientManager}: for example dynamic client registration, or a client ID
- * metadata document (CIMD). On a 403 Forbidden response with an
- * {@code insufficient_scope} error, it updates the client registration with the required
- * scopes.
+ * metadata document (CIMD). When the client already exists, the access token was
+ * rejected, for example because it expired or was revoked, and the handler throws
+ * {@link ClientAuthorizationRequiredException} so that the user authorizes the client
+ * again. On a 403 Forbidden response with an {@code insufficient_scope} error, it updates
+ * the client registration with the required scopes.
  *
  * <p>
  * This performs blocking operations. It should be wrapped in a {@code Mono} subscribed on
