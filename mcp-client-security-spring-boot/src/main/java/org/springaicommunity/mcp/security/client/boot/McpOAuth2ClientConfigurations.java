@@ -38,6 +38,8 @@ import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2Clien
 import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientPropertiesMapper;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.security.oauth2.client.ClientCredentialsOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedClientProvider;
@@ -235,8 +237,12 @@ class McpOAuth2ClientConfigurations {
 	@Configuration(proxyBeanMethods = false)
 	static class McpClientConfiguration {
 
+		/**
+		 * Runs first, so that a user-defined customizer can set another transport context
+		 * provider.
+		 */
 		@Bean
-		@ConditionalOnMissingBean
+		@Order(Ordered.HIGHEST_PRECEDENCE)
 		McpClientCustomizer<McpClient.SyncSpec> mcpClientTransportContextProviderCustomizer() {
 			return (name, client) -> client.transportContextProvider(new AuthenticationMcpTransportContextProvider());
 		}

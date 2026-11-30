@@ -138,7 +138,9 @@ public class OAuth2HttpClientTransportCustomizer
 		// TODO: make manager nullable...?
 		var errorHandler = new OAuth2SyncAuthorizationErrorHandler(this.mcpOAuth2ClientManager, registrationId);
 
-		transportBuilder.httpRequestCustomizer(requestCustomizer)
+		// Add, do not replace: keep the request customizers already registered, for
+		// example from McpSyncHttpClientRequestCustomizer beans
+		transportBuilder.addHttpRequestCustomizer(requestCustomizer)
 			.authorizationErrorHandler(McpHttpClientTransportAuthorizationErrorHandler.fromSync(errorHandler));
 		log.debug("OAuth2 request customizer and authorization error handler configured for transport [{}]", name);
 	}

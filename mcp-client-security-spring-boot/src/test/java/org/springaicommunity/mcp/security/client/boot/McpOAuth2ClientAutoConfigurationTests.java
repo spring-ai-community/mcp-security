@@ -45,6 +45,7 @@ import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.ResolvableType;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.FormHttpMessageConverter;
 import org.springframework.mock.web.MockHttpServletRequest;
@@ -401,6 +402,19 @@ class McpOAuth2ClientAutoConfigurationTests {
 	}
 
 	@Test
+	void mcpClientTransportContextProviderCustomizerRunsBeforeUserCustomizers() {
+		this.contextRunner.withUserConfiguration(CustomMcpClientCustomizerConfiguration.class).run(context -> {
+			var customizers = context
+				.getBeanProvider(
+						ResolvableType.forClassWithGenerics(McpClientCustomizer.class, McpClient.SyncSpec.class))
+				.orderedStream()
+				.toList();
+			assertThat(customizers).containsExactly(context.getBean("mcpClientTransportContextProviderCustomizer"),
+					context.getBean(CustomMcpClientCustomizerConfiguration.class).customCustomizer);
+		});
+	}
+
+	@Test
 	void nonServlet() {
 		new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(McpOAuth2ClientAutoConfiguration.class))
 			.run(context -> {
@@ -505,6 +519,19 @@ class McpOAuth2ClientAutoConfigurationTests {
 		@Bean
 		ClientCredentialsOAuth2AuthorizedClientProvider clientCredentialsProvider() {
 			return new ClientCredentialsOAuth2AuthorizedClientProvider();
+		}
+
+	}
+
+	@Configuration
+	static class CustomMcpClientCustomizerConfiguration {
+
+		final McpClientCustomizer<McpClient.SyncSpec> customCustomizer = (name, spec) -> {
+		};
+
+		@Bean
+		McpClientCustomizer<McpClient.SyncSpec> customMcpClientCustomizer() {
+			return this.customCustomizer;
 		}
 
 	}
