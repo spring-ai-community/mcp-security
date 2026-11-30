@@ -43,7 +43,7 @@ public class DelegatingMcpOAuth2ClientManager implements McpOAuth2ClientManager 
 	private final List<McpOAuth2ClientManager> delegates;
 
 	public DelegatingMcpOAuth2ClientManager(McpOAuth2ClientManager... delegates) {
-		this(List.of(delegates));
+		this(Arrays.asList(delegates));
 	}
 
 	public DelegatingMcpOAuth2ClientManager(List<McpOAuth2ClientManager> delegates) {
