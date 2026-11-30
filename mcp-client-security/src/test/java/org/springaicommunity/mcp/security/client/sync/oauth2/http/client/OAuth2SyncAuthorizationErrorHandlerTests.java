@@ -79,6 +79,16 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 	}
 
 	@Test
+	void unauthorizedStripsTrailingSlashFromFallbackBaseUrl() throws Exception {
+		this.handler.setFallbackBaseUrl(BASE_URL + "/");
+
+		assertThatExceptionOfType(ClientAuthorizationRequiredException.class).isThrownBy(() -> this.handler
+			.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), McpTransportContext.EMPTY));
+
+		verify(this.clientManager).registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
+	}
+
+	@Test
 	void unauthorizedUsesBaseUrlFromServletRequest() throws Exception {
 		this.handler.setFallbackBaseUrl("https://fallback.example.com");
 		var servletRequest = new MockHttpServletRequest("GET", "/ctx/some/path");
