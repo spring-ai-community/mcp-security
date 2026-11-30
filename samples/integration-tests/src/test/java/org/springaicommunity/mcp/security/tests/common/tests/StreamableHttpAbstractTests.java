@@ -99,7 +99,7 @@ public abstract class StreamableHttpAbstractTests {
 
 		assertThat(response.getStatusCode().value()).isEqualTo(401);
 		var wwwAuthenticate = response.getHeaders().get("www-authenticate").get(0);
-		var pattern = Pattern.compile("^Bearer resource_metadata=(?<metadataUrl>.*)$");
+		var pattern = Pattern.compile("^Bearer resource_metadata=\"(?<metadataUrl>[^\"]+)\"$");
 		assertThat(wwwAuthenticate).matches(pattern);
 
 		var matcher = pattern.matcher(wwwAuthenticate);
