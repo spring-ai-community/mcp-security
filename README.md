@@ -687,8 +687,6 @@ McpClientCustomizer<HttpClientStreamableHttpTransport.Builder> transportCustomiz
 `McpClientOAuth2Configurer` is a Spring Security configurer that sets up OAuth2 client support for MCP,
 including authorization request and token request customization (e.g. adding the `resource=` parameter).
 
-You can also use it to pre-register OAuth2 clients for specific MCP servers:
-
 ```java
 
 @Configuration
@@ -699,17 +697,16 @@ class SecurityConfiguration {
     SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
         return http
                 .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-                .with(McpClientOAuth2Configurer.mcpClientOAuth2(), mcpOAuth2 -> {
-                    // Pre-register an OAuth2 client for a specific MCP server
-                    mcpOAuth2.registerMcpOAuth2Client("my-mcp-server", "http://localhost:8090/mcp");
-                    // Optionally set the base URL for redirect URIs
-                    // mcpOAuth2.baseUrl("http://localhost:8080");
-                })
+                .with(McpClientOAuth2Configurer.mcpClientOAuth2(), Customizer.withDefaults())
                 .build();
     }
 
 }
 ```
+
+Clients are registered with the authorization server just in time, on the first HTTP 401 from the MCP server. To
+register a client ahead of time with Dynamic Client Registration, see the
+[migration guide](docs/migration.md#mcpclientoauth2configurerregistermcpoauth2client-is-removed).
 
 ### Refresh tokens and client credentials
 
@@ -806,8 +803,8 @@ refresh token configuration.
 ⚠️ With `mcp-client-security-spring-boot`, the auto-configured `McpClientRegistrationRepository` stores the clients
 declared under `spring.security.oauth2.client.registration` without an MCP resource identifier. These clients do not
 send a `resource=` parameter in authorization requests, nor in token requests for any grant: authorization code,
-refresh token or client credentials. Clients obtained through Dynamic Client Registration, Client ID Metadata
-Documents or `registerMcpOAuth2Client` are not affected.
+refresh token or client credentials. Clients obtained through Dynamic Client Registration or Client ID Metadata
+Documents are not affected.
 
 To send `resource=` for a pre-registered client, define your own `McpClientRegistrationRepository` bean and associate
 each registration with the MCP server's resource identifier, usually its URL:
