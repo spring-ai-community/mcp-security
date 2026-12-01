@@ -21,9 +21,11 @@ import java.time.Instant;
 import java.util.Map;
 
 import io.modelcontextprotocol.client.McpClient;
+import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
+import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.DelegatingMcpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd.CimdMcpOAuth2ClientManager;
@@ -48,8 +50,11 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.ResolvableType;
 import org.springframework.http.MediaType;
 import org.springframework.http.converter.FormHttpMessageConverter;
+import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.config.Customizer;
+import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.client.ClientCredentialsOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
@@ -67,6 +72,7 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
+import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -81,6 +87,8 @@ import static org.springframework.test.web.client.response.MockRestResponseCreat
  * @author Daniel Garnier-Moiroux
  */
 class McpOAuth2ClientAutoConfigurationTests {
+
+	private static final String METADATA_DOCUMENT_PATH = "/my-client/client-id-metadata.json";
 
 	private final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
 		.withConfiguration(AutoConfigurations.of(McpOAuth2ClientAutoConfiguration.class));
@@ -415,6 +423,60 @@ class McpOAuth2ClientAutoConfigurationTests {
 	}
 
 	@Test
+	void mcpClientOAuth2ConfigurerServesCimdByDefault() {
+		this.securityContextRunner.withUserConfiguration(McpSecurityFilterChainConfiguration.class).run(context -> {
+			var response = getMetadataDocument(context);
+			assertThat(response.getStatus()).isEqualTo(200);
+			assertThat(response.getContentAsString())
+				.contains("\"client_id\":\"http://localhost" + METADATA_DOCUMENT_PATH);
+		});
+	}
+
+	@Test
+	void mcpClientOAuth2ConfigurerUsesBaseUrlProperty() {
+		this.securityContextRunner.withUserConfiguration(McpSecurityFilterChainConfiguration.class)
+			.withPropertyValues("spring.ai.mcp.client.authorization.base-url=https://app.example.com")
+			.run(context -> {
+				var response = getMetadataDocument(context);
+				assertThat(response.getStatus()).isEqualTo(200);
+				assertThat(response.getContentAsString())
+					.contains("\"client_id\":\"https://app.example.com" + METADATA_DOCUMENT_PATH);
+			});
+	}
+
+	@Test
+	void mcpClientOAuth2ConfigurerUsesCimdEnabledProperty() {
+		this.securityContextRunner.withUserConfiguration(McpSecurityFilterChainConfiguration.class)
+			.withPropertyValues("spring.ai.mcp.client.authorization.cimd.enabled=false")
+			.run(context -> assertThat(getMetadataDocument(context).getStatus()).isEqualTo(404));
+	}
+
+	@Test
+	void securityFilterChainOverridesMcpClientOAuth2ConfigurerProperties() {
+		this.securityContextRunner.withUserConfiguration(OverridingMcpSecurityFilterChainConfiguration.class)
+			.withPropertyValues("spring.ai.mcp.client.authorization.cimd.enabled=false",
+					"spring.ai.mcp.client.authorization.base-url=https://app.example.com")
+			.run(context -> {
+				var response = getMetadataDocument(context);
+				assertThat(response.getStatus()).isEqualTo(200);
+				assertThat(response.getContentAsString())
+					.contains("\"client_id\":\"https://chain.example.com" + METADATA_DOCUMENT_PATH);
+			});
+	}
+
+	private static MockHttpServletResponse getMetadataDocument(ApplicationContext context) throws Exception {
+		var request = new MockHttpServletRequest("GET", METADATA_DOCUMENT_PATH);
+		var response = new MockHttpServletResponse();
+		var chain = new MockFilterChain();
+		context.getBean("springSecurityFilterChain", Filter.class).doFilter(request, response, chain);
+		if (chain.getRequest() != null) {
+			// not handled by the CIMD filter
+			response.setStatus(404);
+		}
+		return response;
+	}
+
+	@Test
 	void nonServlet() {
 		new ApplicationContextRunner().withConfiguration(AutoConfigurations.of(McpOAuth2ClientAutoConfiguration.class))
 			.run(context -> {
@@ -433,6 +495,31 @@ class McpOAuth2ClientAutoConfigurationTests {
 			assertThat(context).doesNotHaveBean(DelegatingMcpOAuth2ClientManager.class);
 			assertThat(context).doesNotHaveBean(ScopeStepUpMcpOAuth2ClientManager.class);
 		});
+	}
+
+	@Configuration
+	static class McpSecurityFilterChainConfiguration {
+
+		@Bean
+		SecurityFilterChain securityFilterChain(HttpSecurity http) {
+			return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+				.with(McpClientOAuth2Configurer.mcpClientOAuth2(), Customizer.withDefaults())
+				.build();
+		}
+
+	}
+
+	@Configuration
+	static class OverridingMcpSecurityFilterChainConfiguration {
+
+		@Bean
+		SecurityFilterChain securityFilterChain(HttpSecurity http) {
+			return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+				.with(McpClientOAuth2Configurer.mcpClientOAuth2(),
+						mcp -> mcp.cimd(true).baseUrl("https://chain.example.com"))
+				.build();
+		}
+
 	}
 
 	@Configuration

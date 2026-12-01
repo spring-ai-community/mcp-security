@@ -18,6 +18,7 @@ package org.springaicommunity.mcp.security.client.boot;
 
 import io.modelcontextprotocol.client.McpClient;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.McpResourceParametersConverter;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.DelegatingMcpOAuth2ClientManager;
@@ -40,6 +41,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.oauth2.client.ClientCredentialsOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedClientProvider;
@@ -49,6 +51,7 @@ import org.springframework.security.oauth2.client.endpoint.OAuth2RefreshTokenGra
 import org.springframework.security.oauth2.client.endpoint.RestClientClientCredentialsTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.RestClientRefreshTokenTokenResponseClient;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.util.StringUtils;
 
 /**
  * Configurations for MCP OAuth2 Client support. Creates an
@@ -246,6 +249,32 @@ class McpOAuth2ClientConfigurations {
 		McpClientCustomizer<McpClient.SyncSpec> mcpClientTransportContextProviderCustomizer() {
 			var transportContextProvider = new AuthenticationMcpTransportContextProvider();
 			return (name, client) -> client.transportContextProvider(transportContextProvider);
+		}
+
+	}
+
+	/**
+	 * Applies {@link McpOAuth2ClientProperties} to every
+	 * {@link McpClientOAuth2Configurer} added to a filter chain with
+	 * {@code http.with(mcpClientOAuth2(), customizer)}.
+	 */
+	@Configuration(proxyBeanMethods = false)
+	static class McpClientOAuth2ConfigurerConfiguration {
+
+		/**
+		 * Runs first, so that user-defined customizer beans, and the customizer passed to
+		 * {@code http.with(...)}, can override the properties.
+		 */
+		@Bean
+		@Order(Ordered.HIGHEST_PRECEDENCE)
+		Customizer<McpClientOAuth2Configurer> mcpClientOAuth2PropertiesCustomizer(
+				McpOAuth2ClientProperties properties) {
+			return configurer -> {
+				configurer.cimd(properties.getCimd().isEnabled());
+				if (StringUtils.hasText(properties.getBaseUrl())) {
+					configurer.baseUrl(properties.getBaseUrl());
+				}
+			};
 		}
 
 	}

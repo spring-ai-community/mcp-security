@@ -17,6 +17,7 @@
 package org.springaicommunity.mcp.security.client.boot;
 
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
@@ -47,6 +48,10 @@ import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResp
  * Security's default {@link OAuth2AuthorizedClientManager} picks them up.
  * <li>A {@link McpClientCustomizer} to add
  * {@link AuthenticationMcpTransportContextProvider} to all sync clients.
+ * <li>A {@code Customizer<McpClientOAuth2Configurer>} to apply the
+ * {@code spring.ai.mcp.client.authorization.base-url} and
+ * {@code spring.ai.mcp.client.authorization.cimd.enabled} properties to
+ * {@link McpClientOAuth2Configurer}.
  * </ul>
  * Only enabled for {@code SYNC} clients.
  *
@@ -61,7 +66,8 @@ import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResp
 		McpOAuth2ClientConfigurations.OAuth2ClientManagerConfiguration.class,
 		McpOAuth2ClientConfigurations.RefreshTokenConfiguration.class,
 		McpOAuth2ClientConfigurations.ClientCredentialsConfiguration.class,
-		McpOAuth2ClientConfigurations.McpClientConfiguration.class })
+		McpOAuth2ClientConfigurations.McpClientConfiguration.class,
+		McpOAuth2ClientConfigurations.McpClientOAuth2ConfigurerConfiguration.class })
 @ConditionalOnProperty(prefix = McpClientCommonProperties.CONFIG_PREFIX, name = "type", havingValue = "SYNC",
 		matchIfMissing = true)
 class McpOAuth2ClientAutoConfiguration {
