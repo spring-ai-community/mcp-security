@@ -649,19 +649,22 @@ With `mcp-client-security-spring-boot`, CIMD is enabled by default
 enabled, and passes it to the transport customizers.
 
 The application must serve the client metadata document. Add `McpClientOAuth2Configurer` to your security filter
-chain, with CIMD enabled (this is the default). The auto-configuration does not do it for you:
+chain. The auto-configuration does not do it for you:
 
 ```java
 @Bean
 SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
     return http
             .authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-            .with(new McpClientOAuth2Configurer(), mcp -> mcp.cimd(true))
+            .with(McpClientOAuth2Configurer.mcpClientOAuth2(), Customizer.withDefaults())
             .build();
 }
 ```
 
 This registers a filter that serves the client metadata document at `/{registrationId}/client-id-metadata.json`, valid for any `{registrationId}`.
+With `mcp-client-security-spring-boot`, the configurer follows `spring.ai.mcp.client.authorization.cimd.enabled`
+and `spring.ai.mcp.client.authorization.base-url`. Without Spring Boot, CIMD is enabled by default; disable it with
+`mcp.cimd(false)`.
 
 Without Spring Boot, declare a `CimdMcpOAuth2ClientManager` bean and pass it to `OAuth2HttpClientTransportCustomizer`,
 instead of a DCR manager. To use a client ID metadata document when the authorization server supports it, and
@@ -692,20 +695,19 @@ The `client_id` of a CIMD client, and the redirect URI of CIMD and DCR clients, 
 application. By default, it is derived from the current request. When MCP clients are called outside a servlet
 request, set it explicitly.
 
-With `mcp-client-security-spring-boot`, set it for the transport customizers, which register clients:
+With `mcp-client-security-spring-boot`, set the following property. It applies to the transport customizers, which
+register clients, and to `McpClientOAuth2Configurer`, which serves the client metadata document:
 
 ```properties
 spring.ai.mcp.client.authorization.base-url=https://app.example.com
 ```
 
-With CIMD, also set it on `McpClientOAuth2Configurer`, which serves the client metadata document:
+Without Spring Boot, call `setBaseUrl(...)` on `OAuth2HttpClientTransportCustomizer` or
+`OAuth2HttpClientMcpTransportCustomizer`, and `baseUrl(...)` on the configurer:
 
 ```java
 http.with(McpClientOAuth2Configurer.mcpClientOAuth2(), mcp -> mcp.baseUrl("https://app.example.com"));
 ```
-
-Without Spring Boot, call `setBaseUrl(...)` on `OAuth2HttpClientTransportCustomizer` or
-`OAuth2HttpClientMcpTransportCustomizer`, and `baseUrl(...)` on the configurer.
 
 ### Use with `McpClientOAuth2Configurer`
 
@@ -728,6 +730,10 @@ class SecurityConfiguration {
 
 }
 ```
+
+`Customizer<McpClientOAuth2Configurer>` beans are applied to every `McpClientOAuth2Configurer`, in order, before
+the customizer passed to `http.with(...)`, which can override them. `mcp-client-security-spring-boot` uses this to
+apply its properties.
 
 Clients are registered with the authorization server just in time, on the first HTTP 401 from the MCP server. To
 register a client ahead of time with Dynamic Client Registration, see the

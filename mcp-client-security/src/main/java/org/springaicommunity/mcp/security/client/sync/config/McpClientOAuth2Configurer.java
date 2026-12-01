@@ -31,6 +31,7 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd.w
 import org.springframework.beans.factory.BeanFactoryUtils;
 import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.context.ApplicationContext;
+import org.springframework.core.ResolvableType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
@@ -53,6 +54,13 @@ import org.springframework.util.StringUtils;
  * {@code OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest>} bean with a
  * {@link McpResourceParametersConverter}, or use {@code mcp-client-security-spring-boot},
  * which provides one.
+ * <p>
+ * {@code Customizer<McpClientOAuth2Configurer>} beans are applied to this configurer when
+ * it is added to {@link HttpSecurity}, in order. They run before the customizer passed to
+ * {@code http.with(mcpClientOAuth2(), customizer)}, so that the latter can override them.
+ * Settings made on the configurer before it is added, as in
+ * {@code http.with(mcpClientOAuth2().cimd(false), customizer)}, also override them.
+ * {@code mcp-client-security-spring-boot} uses this to apply its properties.
  *
  * @author Daniel Garnier-Moiroux
  */
@@ -60,20 +68,60 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 
 	private static final Logger log = LoggerFactory.getLogger(McpClientOAuth2Configurer.class);
 
-	private Customizer<OAuth2ClientConfigurer<HttpSecurity>> oauth2ClientCustomizer = Customizer.withDefaults();
+	// Settings are null until set, so that setBuilder can tell which ones were set before
+	// the customizer beans run.
 
-	private boolean cimdEnabled = true;
+	private @Nullable Customizer<OAuth2ClientConfigurer<HttpSecurity>> oauth2ClientCustomizer;
+
+	private @Nullable Boolean cimdEnabled;
 
 	private @Nullable String baseUrl;
 
-	private boolean issParameterValidation = true;
+	private @Nullable Boolean issParameterValidation;
+
+	/**
+	 * Apply the {@code Customizer<McpClientOAuth2Configurer>} beans.
+	 * {@code http.with(configurer, customizer)} calls this method before the customizer
+	 * passed to it, so that customizer overrides the beans. Settings made before this
+	 * method is called are kept.
+	 */
+	@Override
+	public void setBuilder(HttpSecurity http) {
+		super.setBuilder(http);
+		ApplicationContext context = http.getSharedObject(ApplicationContext.class);
+		if (context == null) {
+			return;
+		}
+		var oauth2ClientCustomizer = this.oauth2ClientCustomizer;
+		var cimdEnabled = this.cimdEnabled;
+		var baseUrl = this.baseUrl;
+		var issParameterValidation = this.issParameterValidation;
+
+		var customizerType = ResolvableType.forClassWithGenerics(Customizer.class, McpClientOAuth2Configurer.class);
+		context.<Customizer<McpClientOAuth2Configurer>>getBeanProvider(customizerType)
+			.orderedStream()
+			.forEach(customizer -> customizer.customize(this));
+
+		if (oauth2ClientCustomizer != null) {
+			this.oauth2ClientCustomizer = oauth2ClientCustomizer;
+		}
+		if (cimdEnabled != null) {
+			this.cimdEnabled = cimdEnabled;
+		}
+		if (baseUrl != null) {
+			this.baseUrl = baseUrl;
+		}
+		if (issParameterValidation != null) {
+			this.issParameterValidation = issParameterValidation;
+		}
+	}
 
 	@Override
 	public void init(HttpSecurity http) {
 		var clientRegistrationRepository = getClientRegistrationRepository(http);
 
 		http.oauth2Client(oauth2Client -> {
-			if (this.issParameterValidation) {
+			if (!Boolean.FALSE.equals(this.issParameterValidation)) {
 				oauth2Client
 					.withObjectPostProcessor(IssuerValidatingAuthorizationCodeAuthenticationProvider.postProcessor());
 			}
@@ -99,10 +147,12 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 						clientRegistrationRepository.getClass().getName());
 			}
 
-			oauth2ClientCustomizer.customize(oauth2Client);
+			if (this.oauth2ClientCustomizer != null) {
+				this.oauth2ClientCustomizer.customize(oauth2Client);
+			}
 		});
 
-		if (this.cimdEnabled) {
+		if (!Boolean.FALSE.equals(this.cimdEnabled)) {
 			var cimdEndpointFilter = new OAuth2CimdEndpointFilter();
 			if (this.baseUrl != null) {
 				cimdEndpointFilter.setBaseUrl(this.baseUrl);
