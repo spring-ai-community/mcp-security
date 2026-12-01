@@ -65,7 +65,7 @@ public class OAuth2SyncAuthorizationErrorHandler implements McpHttpClientTranspo
 
 	private final String registrationId;
 
-	private @Nullable String fallbackBaseUrl = null;
+	private @Nullable String baseUrl;
 
 	/**
 	 * Create an {@code OAuth2SyncAuthorizationErrorHandler}.
@@ -82,25 +82,17 @@ public class OAuth2SyncAuthorizationErrorHandler implements McpHttpClientTranspo
 	}
 
 	/**
-	 * Set the base URL of the MCP client, used when the current servlet request is not
-	 * available in the {@link McpTransportContext}. The base URL is passed to the
-	 * {@link McpOAuth2ClientManager}, which uses it to build the redirect URI and, with
-	 * CIMD, the {@code client_id}.
+	 * Set the base URL of the application, for example {@code https://app.example.com} or
+	 * {@code https://example.com/app}. It is used to build the redirect URI for any
+	 * DCR/CIMD client created on HTTP 401. If this is not set, the base URL is inferred
+	 * from the incoming request.
 	 * <p>
-	 * There is no default value. With CIMD, the {@code client_id} is the URL of the
-	 * client ID metadata document, and the authorization server must be able to fetch it.
-	 * A default such as {@code http://localhost:8080} would produce a {@code client_id}
-	 * that the authorization server cannot resolve. When this is not set and no servlet
-	 * request is available, HTTP 401 responses are not handled.
-	 * <p>
-	 * With CIMD, this must match the base URL served by the
-	 * {@link org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd.web.OAuth2CimdEndpointFilter}.
-	 * @param fallbackBaseUrl the fallback base URL
+	 * With CIMD, this must match the base URL used to construct the {@code client_id}.
+	 * @param baseUrl the base URL of the application
 	 */
-	public void setFallbackBaseUrl(String fallbackBaseUrl) {
-		Assert.hasText(fallbackBaseUrl, "fallbackBaseUrl must not be empty");
-		this.fallbackBaseUrl = fallbackBaseUrl.endsWith("/")
-				? fallbackBaseUrl.substring(0, fallbackBaseUrl.length() - 1) : fallbackBaseUrl;
+	public void setBaseUrl(String baseUrl) {
+		Assert.hasText(baseUrl, "baseUrl must not be empty");
+		this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
 	}
 
 	@Override
@@ -156,6 +148,10 @@ public class OAuth2SyncAuthorizationErrorHandler implements McpHttpClientTranspo
 	}
 
 	private @Nullable String resolveBaseUrl(McpTransportContext context) {
+		if (this.baseUrl != null) {
+			log.debug("Using configured base URL [{}]", this.baseUrl);
+			return this.baseUrl;
+		}
 		var requestAttributes = context.get(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY);
 		if (requestAttributes instanceof ServletRequestAttributes servletRequestAttributes) {
 			var baseUrl = UriComponentsBuilder
@@ -165,8 +161,8 @@ public class OAuth2SyncAuthorizationErrorHandler implements McpHttpClientTranspo
 			log.debug("Resolved base URL [{}] from servlet request", baseUrl);
 			return baseUrl;
 		}
-		log.debug("No servlet request available, using fallback base URL [{}]", this.fallbackBaseUrl);
-		return this.fallbackBaseUrl;
+		log.debug("No base URL configured and no servlet request available");
+		return null;
 	}
 
 }

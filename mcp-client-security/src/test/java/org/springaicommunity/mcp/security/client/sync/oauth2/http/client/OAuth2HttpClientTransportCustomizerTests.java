@@ -17,23 +17,33 @@
 package org.springaicommunity.mcp.security.client.sync.oauth2.http.client;
 
 import java.lang.reflect.Field;
+import java.net.URI;
+import java.net.http.HttpHeaders;
+import java.net.http.HttpResponse;
 import java.util.List;
 import java.util.Map;
 
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
+import io.modelcontextprotocol.client.transport.HttpRequestSnapshot;
 import io.modelcontextprotocol.client.transport.customizer.McpHttpClientTransportAuthorizationErrorHandler;
 import io.modelcontextprotocol.client.transport.customizer.McpSyncHttpClientRequestCustomizer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import io.modelcontextprotocol.common.McpTransportContext;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
+import reactor.core.publisher.Mono;
 
+import org.springframework.security.oauth2.client.ClientAuthorizationRequiredException;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.util.ReflectionUtils;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
 
 /**
  * @author Daniel Garnier-Moiroux
@@ -127,6 +137,32 @@ class OAuth2HttpClientTransportCustomizerTests {
 			assertThat(getBuilderField(builder2, "authorizationErrorHandler",
 					McpHttpClientTransportAuthorizationErrorHandler.class))
 				.isSameAs(McpHttpClientTransportAuthorizationErrorHandler.NOOP);
+		}
+
+		@Test
+		@DisplayName("With a base URL, the error handler registers clients with it")
+		void baseUrl() throws Exception {
+			var customizer = new OAuth2HttpClientTransportCustomizer(authorizedClientManager,
+					clientRegistrationRepository, mcpOAuth2ClientManager);
+			customizer.setBaseUrl("https://public.example.com/app");
+			var builder = HttpClientStreamableHttpTransport.builder("https://mcp.example.com");
+
+			customizer.customize("my-server", builder);
+
+			var errorHandler = getBuilderField(builder, "authorizationErrorHandler",
+					McpHttpClientTransportAuthorizationErrorHandler.class);
+			var wwwAuthenticate = "Bearer resource_metadata=\"https://mcp.example.com/.well-known/oauth-protected-resource\"";
+			var request = new HttpRequestSnapshot(URI.create("https://mcp.example.com/mcp"), "POST",
+					HttpHeaders.of(Map.of(), (k, v) -> true));
+			var response = mock(HttpResponse.ResponseInfo.class);
+			when(response.statusCode()).thenReturn(401);
+			when(response.headers())
+				.thenReturn(HttpHeaders.of(Map.of("WWW-Authenticate", List.of(wwwAuthenticate)), (k, v) -> true));
+
+			assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
+				.isThrownBy(() -> Mono.from(errorHandler.handle(request, response, McpTransportContext.EMPTY)).block());
+			verify(mcpOAuth2ClientManager).registerClient("my-server", "https://mcp.example.com/mcp", wwwAuthenticate,
+					"https://public.example.com/app");
 		}
 
 	}

@@ -16,6 +16,8 @@
 
 package org.springaicommunity.mcp.security.client.boot;
 
+import org.jspecify.annotations.Nullable;
+
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
 /**
@@ -34,6 +36,13 @@ public class McpOAuth2ClientProperties {
 	 */
 	private boolean allowLoopbackAddresses = false;
 
+	/**
+	 * Base URL of the application, for example https://app.example.com. Used for the
+	 * redirect URI of registered clients and for the client_id when using CIMD. Defaults
+	 * to the base URL of the current request.
+	 */
+	private @Nullable String baseUrl;
+
 	private DynamicClientRegistration dynamicClientRegistration = new DynamicClientRegistration();
 
 	private Cimd cimd = new Cimd();
@@ -44,6 +53,14 @@ public class McpOAuth2ClientProperties {
 
 	public void setAllowLoopbackAddresses(boolean allowLoopbackAddresses) {
 		this.allowLoopbackAddresses = allowLoopbackAddresses;
+	}
+
+	public @Nullable String getBaseUrl() {
+		return baseUrl;
+	}
+
+	public void setBaseUrl(@Nullable String baseUrl) {
+		this.baseUrl = baseUrl;
 	}
 
 	public DynamicClientRegistration getDynamicClientRegistration() {

@@ -64,6 +64,8 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 
 	private boolean cimdEnabled = true;
 
+	private @Nullable String baseUrl;
+
 	private boolean issParameterValidation = true;
 
 	@Override
@@ -101,7 +103,11 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 		});
 
 		if (this.cimdEnabled) {
-			http.addFilterBefore(postProcess(new OAuth2CimdEndpointFilter()), ExceptionTranslationFilter.class);
+			var cimdEndpointFilter = new OAuth2CimdEndpointFilter();
+			if (this.baseUrl != null) {
+				cimdEndpointFilter.setBaseUrl(this.baseUrl);
+			}
+			http.addFilterBefore(postProcess(cimdEndpointFilter), ExceptionTranslationFilter.class);
 		}
 
 	}
@@ -121,14 +127,32 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 	}
 
 	/**
-	 * Enabled Client ID Metadata Document support. Registers a filter serving metadata
-	 * for this client.
+	 * Enable Client ID Metadata Document support. Registers a filter serving metadata for
+	 * this client. Enabled by default.
 	 * @param cimdEnabled CIMD enabled if true, disabled otherwise.
-	 * @return The {@link McpClientOAuth2Configurer} for further configuration*
+	 * @return The {@link McpClientOAuth2Configurer} for further configuration
 	 * @see OAuth2CimdEndpointFilter
 	 */
 	public McpClientOAuth2Configurer cimd(boolean cimdEnabled) {
 		this.cimdEnabled = cimdEnabled;
+		return this;
+	}
+
+	/**
+	 * Set the base URL of the application, for example {@code https://app.example.com} or
+	 * {@code https://example.com/app}. With CIMD, the client metadata document uses it
+	 * for the {@code client_id} and the redirect URI, instead of the URL of the current
+	 * request.
+	 * <p>
+	 * It must match the base URL used by the authorization error handlers of the MCP
+	 * transport.
+	 * @param baseUrl the base URL of the application
+	 * @return The {@link McpClientOAuth2Configurer} for further configuration
+	 * @see OAuth2CimdEndpointFilter#setBaseUrl(String)
+	 */
+	public McpClientOAuth2Configurer baseUrl(String baseUrl) {
+		Assert.hasText(baseUrl, "baseUrl cannot be empty");
+		this.baseUrl = baseUrl;
 		return this;
 	}
 

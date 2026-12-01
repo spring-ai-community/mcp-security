@@ -87,9 +87,15 @@ public final class OAuth2CimdEndpointFilter extends OncePerRequestFilter {
 		this.requestMatcher = requestMatcher;
 	}
 
+	/**
+	 * Set the base URL of the application, used for the {@code client_id} and the
+	 * redirect URI of the metadata document, instead of the URL of the current request. A
+	 * trailing slash is removed.
+	 * @param baseUrl the base URL of the application
+	 */
 	public void setBaseUrl(String baseUrl) {
-		Assert.notNull(baseUrl, "baseUrl cannot be null");
-		this.baseUrl = baseUrl;
+		Assert.hasText(baseUrl, "baseUrl cannot be empty");
+		this.baseUrl = baseUrl.endsWith("/") ? baseUrl.substring(0, baseUrl.length() - 1) : baseUrl;
 	}
 
 	@Override

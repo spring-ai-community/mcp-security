@@ -68,7 +68,7 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 
 	@Test
 	void unauthorizedCreatesClientAndRequiresAuthorization() throws Exception {
-		this.handler.setFallbackBaseUrl(BASE_URL);
+		this.handler.setBaseUrl(BASE_URL);
 
 		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
 			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
@@ -79,8 +79,8 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 	}
 
 	@Test
-	void unauthorizedStripsTrailingSlashFromFallbackBaseUrl() throws Exception {
-		this.handler.setFallbackBaseUrl(BASE_URL + "/");
+	void unauthorizedStripsTrailingSlashFromBaseUrl() throws Exception {
+		this.handler.setBaseUrl(BASE_URL + "/");
 
 		assertThatExceptionOfType(ClientAuthorizationRequiredException.class).isThrownBy(() -> this.handler
 			.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), McpTransportContext.EMPTY));
@@ -90,26 +90,26 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 
 	@Test
 	void unauthorizedUsesBaseUrlFromServletRequest() throws Exception {
-		this.handler.setFallbackBaseUrl("https://fallback.example.com");
-		var servletRequest = new MockHttpServletRequest("GET", "/ctx/some/path");
-		servletRequest.setScheme("https");
-		servletRequest.setServerName("servlet.example.com");
-		servletRequest.setServerPort(443);
-		servletRequest.setContextPath("/ctx");
-		var context = McpTransportContext
-			.create(Map.of(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY,
-					new ServletRequestAttributes(servletRequest)));
-
-		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
-			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), context));
+		assertThatExceptionOfType(ClientAuthorizationRequiredException.class).isThrownBy(() -> this.handler
+			.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), servletRequestContext()));
 
 		verify(this.clientManager).registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER,
 				"https://servlet.example.com/ctx");
 	}
 
 	@Test
+	void unauthorizedPrefersBaseUrlOverServletRequest() throws Exception {
+		this.handler.setBaseUrl(BASE_URL);
+
+		assertThatExceptionOfType(ClientAuthorizationRequiredException.class).isThrownBy(() -> this.handler
+			.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), servletRequestContext()));
+
+		verify(this.clientManager).registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
+	}
+
+	@Test
 	void unauthorizedWhenCimdNotSupported() throws Exception {
-		this.handler.setFallbackBaseUrl(BASE_URL);
+		this.handler.setBaseUrl(BASE_URL);
 		doThrow(new CimdNotSupportedException("https://auth.example.com")).when(this.clientManager)
 			.registerClient(anyString(), anyString(), anyString(), anyString());
 
@@ -121,7 +121,7 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 
 	@Test
 	void unauthorizedWhenDcrNotSupported() throws Exception {
-		this.handler.setFallbackBaseUrl(BASE_URL);
+		this.handler.setBaseUrl(BASE_URL);
 		doThrow(new DcrNotSupportedException("https://auth.example.com")).when(this.clientManager)
 			.registerClient(anyString(), anyString(), anyString(), anyString());
 
@@ -133,7 +133,7 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 
 	@Test
 	void unauthorizedWhenClientAlreadyExists() throws Exception {
-		this.handler.setFallbackBaseUrl(BASE_URL);
+		this.handler.setBaseUrl(BASE_URL);
 		doThrow(new ClientAlreadyExistsException(REGISTRATION_ID)).when(this.clientManager)
 			.registerClient(anyString(), anyString(), anyString(), anyString());
 
@@ -174,7 +174,7 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 
 	@Test
 	void noWwwAuthenticateHeader() {
-		this.handler.setFallbackBaseUrl(BASE_URL);
+		this.handler.setBaseUrl(BASE_URL);
 		var responseInfo = mock(HttpResponse.ResponseInfo.class);
 		when(responseInfo.statusCode()).thenReturn(401);
 		when(responseInfo.headers()).thenReturn(HttpHeaders.of(Map.of(), (k, v) -> true));
@@ -183,6 +183,16 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 
 		assertThat(handled).isFalse();
 		verifyNoInteractions(this.clientManager);
+	}
+
+	private static McpTransportContext servletRequestContext() {
+		var servletRequest = new MockHttpServletRequest("GET", "/ctx/some/path");
+		servletRequest.setScheme("https");
+		servletRequest.setServerName("servlet.example.com");
+		servletRequest.setServerPort(443);
+		servletRequest.setContextPath("/ctx");
+		return McpTransportContext.create(Map.of(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY,
+				new ServletRequestAttributes(servletRequest)));
 	}
 
 	private static HttpResponse.ResponseInfo response(int statusCode, String wwwAuthenticateHeader) {
