@@ -30,6 +30,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.annotation.web.configuration.OAuth2AuthorizationServerConfiguration;
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
+import org.springframework.security.core.Authentication;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetails;
 import org.springframework.security.core.userdetails.UserDetailsService;
@@ -38,7 +39,11 @@ import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationContext;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationException;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationContext;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationToken;
 import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
@@ -198,6 +203,38 @@ class McpAuthorizationServerConfigurerTest {
 			.isEqualTo("invalid_scope");
 	}
 
+	// gh-134
+	@Test
+	void localhostWildcardValidator() {
+		var resp = authorizeRequest("http://localhost:9999/callback");
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getHeader("Location")).endsWith("/login");
+	}
+
+	// gh-134
+	@Test
+	void customValidator() {
+		// Port 1337 is allowed by wildcard but forbidden by a custom validator, so it's
+		// rejected
+		var resp = authorizeRequest("https://localhost:1337/callback/callback");
+
+		assertThat(resp).hasStatus(HttpStatus.BAD_REQUEST)
+			.hasErrorMessage("[invalid_request] OAuth 2.0 Parameter: redirect_uri");
+	}
+
+	private MvcTestResult authorizeRequest(String redirectUri) {
+		var request = this.mvc.get()
+			.uri("/oauth2/authorize")
+			.queryParam("response_type", "code")
+			.queryParam("client_id", "localhost-client")
+			.queryParam("redirect_uri", redirectUri)
+			.queryParam("scope", "test.scope")
+			.queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+			.queryParam("code_challenge_method", "S256");
+		return request.accept(MediaType.TEXT_HTML).exchange();
+	}
+
 	private MvcTestResult registerClient(String clientRegistration) {
 		return this.mvc.post()
 			.uri("/oauth2/register")
@@ -222,6 +259,22 @@ class McpAuthorizationServerConfigurerTest {
 				}
 			});
 
+		private static final Consumer<OAuth2AuthorizationCodeRequestAuthenticationContext> forbiddenValidator = ctx -> {
+			OAuth2AuthorizationCodeRequestAuthenticationToken authorizationRequest = ctx.getAuthentication();
+			if ("https://localhost:1337/callback".equals(authorizationRequest.getRedirectUri())) {
+				OAuth2AuthorizationCodeRequestAuthenticationToken updatedReq = new OAuth2AuthorizationCodeRequestAuthenticationToken(
+						authorizationRequest.getAuthorizationUri(), authorizationRequest.getClientId(),
+						(Authentication) authorizationRequest.getPrincipal(),
+						// set redirect to null so that we don't redirect
+						null, authorizationRequest.getState(), authorizationRequest.getScopes(),
+						authorizationRequest.getAdditionalParameters());
+
+				throw new OAuth2AuthorizationCodeRequestAuthenticationException(
+						new OAuth2Error(OAuth2ErrorCodes.INVALID_REQUEST, OAuth2ParameterNames.REQUEST_URI, null),
+						updatedReq);
+			}
+		};
+
 		@Bean
 		AtomicInteger authzServerCustomizationCount() {
 			return new AtomicInteger(0);
@@ -243,7 +296,8 @@ class McpAuthorizationServerConfigurerTest {
 					mcpAuthzServer.cimd(true);
 					mcpAuthzServer.dynamicClientRegistrationValidator(clientRegistrationValidator);
 					mcpAuthzServer.authorizationCodeRequestValidator(
-							new LocalhostWildcardPortValidator().andThen(DEFAULT_SCOPE_VALIDATOR));
+							new LocalhostWildcardPortValidator().andThen(forbiddenValidator)
+								.andThen(DEFAULT_SCOPE_VALIDATOR));
 				});
 			return http.build();
 		}
@@ -267,7 +321,14 @@ class McpAuthorizationServerConfigurerTest {
 				.authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
 				.scope("test.scope")
 				.build();
-			return new InMemoryRegisteredClientRepository(registeredClient);
+			RegisteredClient localhostClient = RegisteredClient.withId(UUID.randomUUID().toString())
+				.clientId("localhost-client")
+				.clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
+				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+				.redirectUri("http://localhost:8080/callback")
+				.scope("test.scope")
+				.build();
+			return new InMemoryRegisteredClientRepository(registeredClient, localhostClient);
 		}
 
 		@Bean
