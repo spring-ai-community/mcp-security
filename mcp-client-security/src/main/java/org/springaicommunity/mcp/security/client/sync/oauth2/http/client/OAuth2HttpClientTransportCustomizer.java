@@ -69,6 +69,8 @@ public class OAuth2HttpClientTransportCustomizer
 
 	private final Function<String, @Nullable String> registrationIdResolver;
 
+	private @Nullable String baseUrl;
+
 	/**
 	 * Create a customizer that uses the MCP client connection name as the OAuth2 client
 	 * registration ID for each transport.
@@ -124,6 +126,16 @@ public class OAuth2HttpClientTransportCustomizer
 		this.registrationIdResolver = registrationIdResolver;
 	}
 
+	/**
+	 * Set the base URL of the application, to dynamically construct the
+	 * {@code redirect_uri} of clients and the {@code client_id} in CIMD.
+	 * @param baseUrl the base URL of the application
+	 */
+	public void setBaseUrl(String baseUrl) {
+		Assert.hasText(baseUrl, "baseUrl must not be empty");
+		this.baseUrl = baseUrl;
+	}
+
 	@Override
 	public void customize(String name, HttpClientStreamableHttpTransport.Builder transportBuilder) {
 		String registrationId = this.registrationIdResolver.apply(name);
@@ -137,6 +149,9 @@ public class OAuth2HttpClientTransportCustomizer
 				this.clientRegistrationRepository, registrationId);
 		// TODO: make manager nullable...?
 		var errorHandler = new OAuth2SyncAuthorizationErrorHandler(this.mcpOAuth2ClientManager, registrationId);
+		if (this.baseUrl != null) {
+			errorHandler.setBaseUrl(this.baseUrl);
+		}
 
 		// Add, do not replace: keep the request customizers already registered, for
 		// example from McpSyncHttpClientRequestCustomizer beans

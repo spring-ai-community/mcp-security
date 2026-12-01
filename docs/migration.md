@@ -12,6 +12,7 @@
 |---------------------------------------------------------------------------------|------------------------------------------------------------|
 | `spring.ai.mcp.client.authorization.dynamic-client-registration.allow-loopback-addresses` | `spring.ai.mcp.client.authorization.allow-loopback-addresses` |
 | -                                                                               | `spring.ai.mcp.client.authorization.cimd.enabled` (default `true`) |
+| -                                                                               | `spring.ai.mcp.client.authorization.base-url` (default: from the request) |
 
 ### Client ID Metadata Documents (CIMD) are on by default
 
@@ -57,9 +58,16 @@ Most constructors take the same arguments, with the renamed types. The exception
 
 `DcrMcpOAuth2ClientManager` also has a `setClientRegistrationCustomizer(Customizer<ClientRegistration.Builder>)`.
 
-`OAuth2SyncAuthorizationErrorHandler` has no default fallback base URL, where `OAuth2DcrSyncAuthorizationErrorHandler`
-used `http://localhost:8080`. If you create the handler yourself and the MCP client is called outside of a servlet
-request, call `setFallbackBaseUrl(...)`.
+`setFallbackBaseUrl(...)` is replaced by `setBaseUrl(...)`, which takes precedence over the servlet request.
+`setFallbackBaseUrl` was only used when there was no servlet request; `setBaseUrl` is always used when set, for the
+redirect URI and the CIMD `client_id`. Do not rename the call if you set it to a URL that only works for background
+calls, such as `http://localhost:8080`: requests made by users would then use it too. Set it to the public URL of the
+application, or do not set it.
+
+`OAuth2SyncAuthorizationErrorHandler` has no default base URL, where `OAuth2DcrSyncAuthorizationErrorHandler`
+used `http://localhost:8080` when there was no servlet request. If the MCP client is called outside of a servlet
+request, set `spring.ai.mcp.client.authorization.base-url`, or call `setBaseUrl(...)` on the transport customizer or
+the handler.
 
 To use both CIMD and DCR, wrap them: `new DelegatingMcpOAuth2ClientManager(cimdClientManager, dcrClientManager)`.
 
@@ -89,7 +97,8 @@ registration. `addClientRegistration` is deprecated.
 
 ### `McpClientOAuth2Configurer#registerMcpOAuth2Client` is removed
 
-`registerMcpOAuth2Client`, `baseUrl` and `urlValidator` are removed from `McpClientOAuth2Configurer`. You usually do
+`registerMcpOAuth2Client` and `urlValidator` are removed from `McpClientOAuth2Configurer`. `baseUrl(...)` is kept, but
+it now sets the base URL of the CIMD client metadata document, see [Base URL](../README.md#base-url). You usually do
 not need to register clients ahead of time: the transport customizers register the client just in time, with CIMD or
 DCR, on the first HTTP 401 from the MCP server.
 
@@ -113,9 +122,9 @@ ApplicationRunner registerMcpClient(McpClientRegistrationRepository repository,
 ```
 
 The registration ID, here `my-mcp-server`, must match the one the transport customizer uses: with
-`mcp-client-security-spring-boot`, the name of the MCP connection. The redirect URI replaces `baseUrl(...)`, and the
-`UrlValidator` passed to the client manager replaces `urlValidator(...)`. With `mcp-client-security-spring-boot`, the
-`UrlValidator` and `McpMetadataDiscoveryService` beans are auto-configured.
+`mcp-client-security-spring-boot`, the name of the MCP connection. The redirect URI replaces the former
+`baseUrl(...)`, and the `UrlValidator` passed to the client manager replaces `urlValidator(...)`. With
+`mcp-client-security-spring-boot`, the `UrlValidator` and `McpMetadataDiscoveryService` beans are auto-configured.
 
 ### New: modern protocol (`2026-07-28`)
 

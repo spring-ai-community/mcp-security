@@ -34,6 +34,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.util.StringUtils;
 
 /**
  * {@link AutoConfiguration Auto-configuration} for MCP OAuth2 Client transport
@@ -75,10 +76,15 @@ class HttpClientStreamableHttpTransportAutoConfiguration {
 	@Conditional(ClientRegistrationEnabledCondition.class)
 	OAuth2HttpClientTransportCustomizer oauth2HttpClientTransportCustomizer(
 			OAuth2AuthorizedClientManager authorizedClientManager,
-			ClientRegistrationRepository clientRegistrationRepository, McpOAuth2ClientManager mcpOAuth2ClientManager) {
+			ClientRegistrationRepository clientRegistrationRepository, McpOAuth2ClientManager mcpOAuth2ClientManager,
+			McpOAuth2ClientProperties properties) {
 		log.debug("Configuring OAuth2 transport customizer with client registration support");
-		return new OAuth2HttpClientTransportCustomizer(authorizedClientManager, clientRegistrationRepository,
+		var customizer = new OAuth2HttpClientTransportCustomizer(authorizedClientManager, clientRegistrationRepository,
 				mcpOAuth2ClientManager);
+		if (StringUtils.hasText(properties.getBaseUrl())) {
+			customizer.setBaseUrl(properties.getBaseUrl());
+		}
+		return customizer;
 	}
 
 	/**

@@ -66,6 +66,21 @@ class HttpClientStreamableHttpTransportAutoConfigurationTests {
 	}
 
 	@Test
+	void customizerWithoutBaseUrl() {
+		this.contextRunner.withUserConfiguration(CustomOAuth2AuthorizedClientManagerConfiguration.class)
+			.run(context -> assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class)).extracting("baseUrl")
+				.isNull());
+	}
+
+	@Test
+	void customizerUsesBaseUrl() {
+		this.contextRunner.withUserConfiguration(CustomOAuth2AuthorizedClientManagerConfiguration.class)
+			.withPropertyValues("spring.ai.mcp.client.authorization.base-url=https://app.example.com")
+			.run(context -> assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class)).extracting("baseUrl")
+				.isEqualTo("https://app.example.com"));
+	}
+
+	@Test
 	void cimdEnabledWithPreRegisteredClient() {
 		this.contextRunner
 			.withPropertyValues("spring.security.oauth2.client.registration.test.client-id=test-client-id",

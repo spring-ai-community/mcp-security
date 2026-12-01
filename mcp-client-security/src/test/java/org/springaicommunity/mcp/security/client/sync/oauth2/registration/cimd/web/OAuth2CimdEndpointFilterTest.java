@@ -109,6 +109,23 @@ class OAuth2CimdEndpointFilterTest {
 	}
 
 	@Test
+	void baseUrlTrailingSlash() throws Exception {
+		this.filter.setBaseUrl("https://custom-domain.com/app/");
+
+		MockHttpServletRequest request = new MockHttpServletRequest("GET", "/my-client/client-id-metadata.json");
+		MockHttpServletResponse response = new MockHttpServletResponse();
+
+		this.filter.doFilter(request, response, new MockFilterChain());
+
+		new JsonContentAssert(new JsonContent(response.getContentAsString())).isLenientlyEqualTo("""
+				{
+					"client_id": "https://custom-domain.com/app/my-client/client-id-metadata.json",
+					"redirect_uris": ["https://custom-domain.com/app/authorize/oauth2/code/my-client"]
+				}
+				""");
+	}
+
+	@Test
 	void customizer() throws Exception {
 		this.filter.setMetadataCustomizer((metadata) -> {
 			metadata.put("custom_field", "custom_value");

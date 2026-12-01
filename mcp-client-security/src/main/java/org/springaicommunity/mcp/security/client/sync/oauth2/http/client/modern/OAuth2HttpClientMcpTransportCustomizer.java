@@ -58,10 +58,6 @@ import org.springframework.util.Assert;
  * <p>
  * By default, the customizer matches each transport to a client registration with the
  * same name.
- * <p>
- * The error handler derives the application's base URL, for the redirect URI and the CIMD
- * {@code client_id}, from the servlet request in the transport context. See
- * {@link OAuth2AuthorizationErrorHandler}.
  *
  * @author Daniel Garnier-Moiroux
  * @see OAuth2AuthorizationCodeRequestCustomizer
@@ -78,6 +74,8 @@ public class OAuth2HttpClientMcpTransportCustomizer implements McpClientCustomiz
 	private final McpOAuth2ClientManager mcpOAuth2ClientManager;
 
 	private final Function<String, @Nullable String> registrationIdResolver;
+
+	private @Nullable String baseUrl;
 
 	/**
 	 * Create a customizer that uses the MCP client connection name as the OAuth2 client
@@ -135,6 +133,18 @@ public class OAuth2HttpClientMcpTransportCustomizer implements McpClientCustomiz
 		this.registrationIdResolver = registrationIdResolver;
 	}
 
+	/**
+	 * Set the base URL of the application, passed to the authorization error handler of
+	 * each transport. When not set, the error handler derives it from the current servlet
+	 * request.
+	 * @param baseUrl the base URL of the application
+	 * @see OAuth2AuthorizationErrorHandler#setBaseUrl(String)
+	 */
+	public void setBaseUrl(String baseUrl) {
+		Assert.hasText(baseUrl, "baseUrl must not be empty");
+		this.baseUrl = baseUrl;
+	}
+
 	@Override
 	public void customize(String name, HttpClientMcpTransport.Builder transportBuilder) {
 		String registrationId = this.registrationIdResolver.apply(name);
@@ -147,6 +157,9 @@ public class OAuth2HttpClientMcpTransportCustomizer implements McpClientCustomiz
 		var requestCustomizer = new OAuth2AuthorizationCodeRequestCustomizer(this.authorizedClientManager,
 				this.clientRegistrationRepository, registrationId);
 		var errorHandler = new OAuth2AuthorizationErrorHandler(this.mcpOAuth2ClientManager, registrationId);
+		if (this.baseUrl != null) {
+			errorHandler.setBaseUrl(this.baseUrl);
+		}
 
 		transportBuilder.requestCustomizer(McpHttpRequestCustomizer.fromSync(requestCustomizer));
 		transportBuilder.authorizationErrorHandler(McpHttpAuthorizationErrorHandler.fromSync(errorHandler));

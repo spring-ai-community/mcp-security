@@ -136,12 +136,30 @@ class OAuth2HttpClientMcpTransportCustomizerTests {
 			verifyNoInteractions(builder2);
 		}
 
-		/**
-		 * Run the error handler set on the builder for a 401, and check that it registers
-		 * the client with the expected registration ID, and the base URL of the servlet
-		 * request in the context.
-		 */
+		@Test
+		@DisplayName("With a base URL, the error handler uses it instead of the servlet request")
+		void baseUrl() {
+			var customizer = new OAuth2HttpClientMcpTransportCustomizer(authorizedClientManager,
+					clientRegistrationRepository, mcpOAuth2ClientManager);
+			customizer.setBaseUrl("https://public.example.com/app");
+			var builder = mock(HttpClientMcpTransport.Builder.class);
+
+			customizer.customize("my-server", builder);
+
+			assertRegistersClient(builder, "my-server", "https://public.example.com/app");
+		}
+
 		private void assertRegistersClient(HttpClientMcpTransport.Builder builder, String registrationId) {
+			assertRegistersClient(builder, registrationId, BASE_URL);
+		}
+
+		/**
+		 * Run the error handler set on the builder for a 401, with a servlet request in
+		 * the context, and check that it registers the client with the expected
+		 * registration ID and base URL.
+		 */
+		private void assertRegistersClient(HttpClientMcpTransport.Builder builder, String registrationId,
+				String baseUrl) {
 			var captor = ArgumentCaptor.forClass(McpHttpAuthorizationErrorHandler.class);
 			verify(builder).authorizationErrorHandler(captor.capture());
 			var request = mock(McpHttpRequest.class);
@@ -154,7 +172,7 @@ class OAuth2HttpClientMcpTransportCustomizerTests {
 				.satisfies(ex -> assertThat(ex.getClientRegistrationId()).isEqualTo(registrationId));
 			try {
 				verify(mcpOAuth2ClientManager).registerClient(registrationId, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER,
-						BASE_URL);
+						baseUrl);
 			}
 			catch (Exception ex) {
 				throw new AssertionError(ex);

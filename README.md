@@ -686,6 +686,27 @@ McpClientCustomizer<HttpClientStreamableHttpTransport.Builder> transportCustomiz
 }
 ```
 
+#### Base URL
+
+The `client_id` of a CIMD client, and the redirect URI of CIMD and DCR clients, start with the base URL of the
+application. By default, it is derived from the current request. When MCP clients are called outside a servlet
+request, set it explicitly.
+
+With `mcp-client-security-spring-boot`, set it for the transport customizers, which register clients:
+
+```properties
+spring.ai.mcp.client.authorization.base-url=https://app.example.com
+```
+
+With CIMD, also set it on `McpClientOAuth2Configurer`, which serves the client metadata document:
+
+```java
+http.with(McpClientOAuth2Configurer.mcpClientOAuth2(), mcp -> mcp.baseUrl("https://app.example.com"));
+```
+
+Without Spring Boot, call `setBaseUrl(...)` on `OAuth2HttpClientTransportCustomizer` or
+`OAuth2HttpClientMcpTransportCustomizer`, and `baseUrl(...)` on the configurer.
+
 ### Use with `McpClientOAuth2Configurer`
 
 `McpClientOAuth2Configurer` is a Spring Security configurer that sets up OAuth2 client support for MCP,

@@ -67,7 +67,7 @@ class OAuth2AuthorizationErrorHandlerTests {
 
 	OAuth2AuthorizationErrorHandlerTests() {
 		when(this.request.uri()).thenReturn(URI.create(MCP_SERVER_URL));
-		this.handler.setFallbackBaseUrl(BASE_URL + "/");
+		this.handler.setBaseUrl(BASE_URL + "/");
 	}
 
 	@Test
@@ -82,20 +82,21 @@ class OAuth2AuthorizationErrorHandlerTests {
 
 	@Test
 	void unauthorizedUsesBaseUrlFromServletRequest() throws Exception {
-		var servletRequest = new MockHttpServletRequest("GET", "/ctx/some/path");
-		servletRequest.setScheme("https");
-		servletRequest.setServerName("servlet.example.com");
-		servletRequest.setServerPort(443);
-		servletRequest.setContextPath("/ctx");
-		var context = McpTransportContext
-			.create(Map.of(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY,
-					new ServletRequestAttributes(servletRequest)));
+		var handler = new OAuth2AuthorizationErrorHandler(this.clientManager, REGISTRATION_ID);
 
-		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
-			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), context));
+		assertThatExceptionOfType(ClientAuthorizationRequiredException.class).isThrownBy(
+				() -> handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), servletRequestContext()));
 
 		verify(this.clientManager).registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER,
 				"https://servlet.example.com/ctx");
+	}
+
+	@Test
+	void unauthorizedPrefersBaseUrlOverServletRequest() throws Exception {
+		assertThatExceptionOfType(ClientAuthorizationRequiredException.class).isThrownBy(() -> this.handler
+			.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), servletRequestContext()));
+
+		verify(this.clientManager).registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
 	}
 
 	@Test
@@ -154,6 +155,16 @@ class OAuth2AuthorizationErrorHandlerTests {
 
 		assertThat(handled).isFalse();
 		verifyNoInteractions(this.clientManager);
+	}
+
+	private static McpTransportContext servletRequestContext() {
+		var servletRequest = new MockHttpServletRequest("GET", "/ctx/some/path");
+		servletRequest.setScheme("https");
+		servletRequest.setServerName("servlet.example.com");
+		servletRequest.setServerPort(443);
+		servletRequest.setContextPath("/ctx");
+		return McpTransportContext.create(Map.of(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY,
+				new ServletRequestAttributes(servletRequest)));
 	}
 
 	private static McpHttpResponseInfo response(int status, String wwwAuthenticateHeader) {
