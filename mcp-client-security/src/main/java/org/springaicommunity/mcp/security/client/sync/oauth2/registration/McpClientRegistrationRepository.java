@@ -53,7 +53,7 @@ public interface McpClientRegistrationRepository extends ClientRegistrationRepos
 	 * @deprecated in favor of {@link #save(ClientRegistration, String)}, which replaces
 	 * an existing registration instead of ignoring the new one
 	 */
-	@Deprecated(since = "0.1.15")
+	@Deprecated(since = "0.2.0")
 	void addClientRegistration(ClientRegistration clientRegistration, @Nullable String resourceId);
 
 	/**

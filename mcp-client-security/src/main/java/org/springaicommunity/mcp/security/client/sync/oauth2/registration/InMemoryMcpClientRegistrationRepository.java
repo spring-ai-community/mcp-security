@@ -43,7 +43,7 @@ public class InMemoryMcpClientRegistrationRepository
 	private final Map<String, String> resources = new ConcurrentHashMap<>();
 
 	@Override
-	@Deprecated(since = "0.1.15")
+	@Deprecated(since = "0.2.0")
 	public void addClientRegistration(ClientRegistration clientRegistration, @Nullable String resourceId) {
 		this.registrations.computeIfAbsent(clientRegistration.getRegistrationId(), id -> {
 			if (StringUtils.hasText(resourceId)) {
