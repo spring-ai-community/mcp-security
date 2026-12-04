@@ -4,9 +4,11 @@ import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicBoolean;
 
+import org.springaicommunity.mcp.security.server.boot.McpServerRequestStateAutoConfiguration;
 import org.springaicommunity.mcp.security.tests.AllowAllCorsConfigurationSource;
 
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.autoconfigure.ImportAutoConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
@@ -49,7 +51,10 @@ import static org.springaicommunity.mcp.security.server.config.McpServerOAuth2Co
  */
 @Configuration
 @EnableWebSecurity
-@Import(GreeterTool.class)
+@Import({ GreeterTool.class, RequestStateTool.class })
+// The MCP server gets the classes of mcp-server-security-spring-boot, not the jar and its
+// AutoConfiguration.imports: import the auto-configuration explicitly
+@ImportAutoConfiguration(McpServerRequestStateAutoConfiguration.class)
 public class StreamableHttpMcpServer {
 
 	private final Set<String> acceptedTokens = ConcurrentHashMap.newKeySet();

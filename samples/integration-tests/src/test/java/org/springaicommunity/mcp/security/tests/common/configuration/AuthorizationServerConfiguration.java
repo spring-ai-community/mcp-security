@@ -11,7 +11,8 @@ import org.springframework.core.annotation.Order;
 import org.springframework.experimental.boot.server.exec.CommonsExecWebServerFactoryBean;
 import org.springframework.experimental.boot.test.context.DynamicPortUrl;
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.DelegatingRegisteredClientRepository;
-import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
+import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.McpDefaultJwtCustomizer;
+import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.client.metadata.ClientMetadataValidator;
 import org.springframework.security.oauth2.server.authorization.mcp.token.ResourceIdentifierAudienceTokenCustomizer;
 import static org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration.ORDER;
 import static org.springframework.experimental.boot.server.exec.MavenClasspathEntry.springBootStarter;
@@ -34,9 +35,12 @@ public class AuthorizationServerConfiguration {
 				.scan(AuthorizationServer.class)
 				.classes(AllowAllCorsConfigurationSource.class)
 				.scan(McpAuthorizationServerConfigurer.class)
-				.scan(OAuth2AuthorizationServerConfigurer.class)
-				.scan(DelegatingRegisteredClientRepository.class)
+				.scan(ClientMetadataValidator.class)
 				.scan(UrlValidator.class)
+				// mcp-authorization-server adds classes to Spring Security packages. Copy
+				// them by name: scanning a package only reads it from the first jar that
+				// has it, which may be spring-security-config.
+				.classes(DelegatingRegisteredClientRepository.class, McpDefaultJwtCustomizer.class)
 				.classes(ResourceIdentifierAudienceTokenCustomizer.class));
 	}
 

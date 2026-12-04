@@ -2,6 +2,9 @@ package org.springaicommunity.mcp.security.tests.streamable.sync.httpclient.mode
 
 import java.io.IOException;
 import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -20,6 +23,7 @@ import org.htmlunit.html.HtmlButton;
 import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.util.WebConnectionWrapper;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Disabled;
@@ -33,17 +37,22 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpCli
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.tests.InMemoryModernMcpClientRepository;
 import org.springaicommunity.mcp.security.tests.McpClientConfiguration;
+import org.springaicommunity.mcp.security.tests.ModernMcpController.CallOnceResponse;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.McpServerConfiguration;
+import org.springaicommunity.mcp.security.tests.streamable.sync.server.RequestStateTool;
 import org.springaicommunity.mcp.security.tests.streamable.sync.server.StreamableHttpMcpServer;
+import tools.jackson.databind.json.JsonMapper;
 import org.springframework.ai.model.anthropic.autoconfigure.AnthropicChatAutoConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.boot.ApplicationRunner;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerAutoConfiguration;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerJwtAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.test.web.server.LocalServerPort;
+import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
@@ -76,6 +85,12 @@ import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
 		""")
 class ModernTests {
 
+	/**
+	 * A modern MCP client using the authorization code flow, registered once in
+	 * {@link ModernConfig}.
+	 */
+	private static final String AUTHCODE_CLIENT_NAME = "modern-authcode";
+
 	@Value("${authorization.server.url}")
 	String authorizationServerUrl;
 
@@ -105,6 +120,13 @@ class ModernTests {
 
 	WebClient webClient = new WebClient();
 
+	/**
+	 * Browsers of other users, see {@link #loginAs(String, String)}.
+	 */
+	List<WebClient> userBrowsers = new ArrayList<>();
+
+	JsonMapper jsonMapper = JsonMapper.shared();
+
 	String mcpServerUrl;
 
 	@BeforeEach
@@ -116,6 +138,7 @@ class ModernTests {
 	@AfterEach
 	void tearDown() {
 		resetTokenManagement();
+		this.userBrowsers.forEach(WebClient::close);
 	}
 
 	@Test
@@ -187,11 +210,6 @@ class ModernTests {
 	@DisplayName("With authorization_code, when the user is present, can call tools")
 	void authorizationCode() throws IOException {
 		ensureAuthServerLogin();
-		var customizer = new OAuth2AuthorizationCodeRequestCustomizer(this.authorizedClientManager,
-				this.clientRegistrationRepository, "authserver");
-		var client = buildClient(HttpClientMcpTransport.builder(this.mcpServerUrl)
-			.requestCustomizer(McpHttpRequestCustomizer.fromSync(customizer)));
-		this.modernClientRepository.addClient("modern-authcode", client);
 
 		var response = this.webClient
 			.getPage("http://127.0.0.1:" + this.port + "/modern/tool/call?clientName=modern-authcode&toolName=greeter");
@@ -284,6 +302,47 @@ class ModernTests {
 		assertThat(response.getWebResponse().getStatusCode()).isEqualTo(500);
 	}
 
+	@Test
+	@DisplayName("A user resumes a multi round-trip request with their requestState")
+	void resumeOwnRequestState() throws IOException {
+		var alice = loginAs("alice", "alice-password");
+		var aliceRequestState = startRequest(alice);
+
+		var response = callOnce(alice, aliceRequestState);
+
+		assertThat(response).isEqualTo(new CallOnceResponse(AUTHCODE_CLIENT_NAME, RequestStateTool.NAME,
+				"Hello alice, resuming [started-by-alice]", null, null));
+	}
+
+	@Test
+	@DisplayName("A user cannot resume a multi round-trip request with the requestState of another user")
+	void cannotStealRequestState() throws IOException {
+		var alice = loginAs("alice", "alice-password");
+		var eve = loginAs("eve", "eve-password");
+		var aliceRequestState = startRequest(alice);
+
+		var eveResponse = callOnce(eve, aliceRequestState);
+
+		// Without binding to the principal, eve would get:
+		// "Hello eve, resuming [started-by-alice]"
+		assertThat(eveResponse.result()).isNull();
+		assertThat(eveResponse.error()).isEqualTo("Invalid or expired requestState");
+		// alice can still resume her request
+		assertThat(callOnce(alice, aliceRequestState).result()).isEqualTo("Hello alice, resuming [started-by-alice]");
+	}
+
+	@Test
+	@DisplayName("Each user resumes their own multi round-trip request")
+	void concurrentRequestStates() throws IOException {
+		var alice = loginAs("alice", "alice-password");
+		var eve = loginAs("eve", "eve-password");
+		var aliceRequestState = startRequest(alice);
+		var eveRequestState = startRequest(eve);
+
+		assertThat(callOnce(eve, eveRequestState).result()).isEqualTo("Hello eve, resuming [started-by-eve]");
+		assertThat(callOnce(alice, aliceRequestState).result()).isEqualTo("Hello alice, resuming [started-by-alice]");
+	}
+
 	/**
 	 * Make the MCP server reject every access token, see {@link StreamableHttpMcpServer}.
 	 */
@@ -347,6 +406,45 @@ class ModernTests {
 			.build();
 	}
 
+	/**
+	 * Run the first round of the {@link RequestStateTool}, and return the
+	 * {@code requestState} sent by the server.
+	 */
+	private String startRequest(WebClient user) throws IOException {
+		var response = callOnce(user, null);
+		assertThat(response.inputRequired()).as("Expected an input required result, got [%s]", response).isNotNull();
+		assertThat(response.inputRequired().requestState()).isNotBlank();
+		return response.inputRequired().requestState();
+	}
+
+	/**
+	 * Run a single round of the {@link RequestStateTool}, as {@code user}.
+	 */
+	private CallOnceResponse callOnce(WebClient user, @Nullable String requestState) throws IOException {
+		var url = "http://127.0.0.1:%d/modern/tool/call-once?clientName=%s&toolName=%s".formatted(this.port,
+				AUTHCODE_CLIENT_NAME, RequestStateTool.NAME);
+		if (requestState != null) {
+			url += "&requestState=" + URLEncoder.encode(requestState, StandardCharsets.UTF_8);
+		}
+		var response = user.getPage(url).getWebResponse();
+		assertThat(response.getContentType()).isEqualTo("application/json");
+		return this.jsonMapper.readValue(response.getContentAsString(), CallOnceResponse.class);
+	}
+
+	/**
+	 * A new browser, logged in to the authorization server as {@code username}.
+	 */
+	private WebClient loginAs(String username, String password) throws IOException {
+		var browser = new WebClient();
+		browser.getOptions().setThrowExceptionOnFailingStatusCode(false);
+		this.userBrowsers.add(browser);
+		HtmlPage loginPage = browser.getPage(this.authorizationServerUrl);
+		loginPage.<HtmlInput>querySelector("#username").type(username);
+		loginPage.<HtmlInput>querySelector("#password").type(password);
+		loginPage.<HtmlButton>querySelector("button").click();
+		return browser;
+	}
+
 	private void ensureAuthServerLogin() throws IOException {
 		HtmlPage loginPage = this.webClient.getPage(this.authorizationServerUrl);
 
@@ -366,6 +464,22 @@ class ModernTests {
 			OAuth2AuthorizationServerJwtAutoConfiguration.class, AnthropicChatAutoConfiguration.class })
 	@Import({ AuthorizationServerConfiguration.class, McpServerConfiguration.class, McpClientConfiguration.class })
 	static class ModernConfig {
+
+		@Bean
+		ApplicationRunner authcodeClient(InMemoryModernMcpClientRepository modernClientRepository,
+				OAuth2AuthorizedClientManager authorizedClientManager,
+				ClientRegistrationRepository clientRegistrationRepository,
+				@Value("${mcp.server.url}") String mcpServerBaseUrl) {
+			return (args) -> {
+				// Sends the access token of the user of the current request, see
+				// ModernMcpController
+				var customizer = new OAuth2AuthorizationCodeRequestCustomizer(authorizedClientManager,
+						clientRegistrationRepository, "authserver");
+				modernClientRepository.addClient(AUTHCODE_CLIENT_NAME,
+						buildClient(HttpClientMcpTransport.builder(mcpServerBaseUrl + "/mcp")
+							.requestCustomizer(McpHttpRequestCustomizer.fromSync(customizer))));
+			};
+		}
 
 	}
 

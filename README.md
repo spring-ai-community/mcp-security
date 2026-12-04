@@ -445,6 +445,69 @@ Rejected requests receive a JSON-RPC error body, with an HTTP 403 for a disallow
 If your server needs to support Cross-Origin requests (CORS), see CORS support in Spring Security
 for [reactive](https://docs.spring.io/spring-security/reference/reactive/integrations/cors.html) applications.
 
+### Modern protocol (`2026-07-28`): binding `requestState` to the user
+
+With the `2026-07-28` ("modern") protocol, a tool may answer with an `InputRequiredResult` holding a `requestState`,
+which the client sends back in the next round of the call. To prevent replay, the
+[MCP specification](https://modelcontextprotocol.io/specification/2026-07-28/basic/patterns/mrtr#server-requirements-basic-workflow)
+recommends binding the `requestState` to the authenticated principal: a `requestState` issued to one user must be
+rejected when presented by another.
+
+With `mcp-server-security-spring-boot`, WebMVC servers with `spring.ai.mcp.server.protocol=MODERN` bind the
+`requestState` to the user **by default**, that is the `Authentication#getName()`, e.g. the `sub` claim of the access
+token. A `requestState` presented by another user is rejected with a JSON-RPC `-32602` "Invalid or expired requestState"
+error. The `spring.ai.mcp.server.modern.request-state-secret` and `spring.ai.mcp.server.modern.request-state-ttl`
+properties still apply. To turn the binding off, exclude `McpServerRequestStateAutoConfiguration`, e.g. with
+`@SpringBootApplication(exclude = McpServerRequestStateAutoConfiguration.class)`.
+
+To bind the `requestState` to something other than `Authentication#getName()`, define your own
+`AuthenticationPrincipalExtractor` bean:
+
+```java
+@Bean
+AuthenticationPrincipalExtractor principalExtractor() {
+    var extractor = new AuthenticationPrincipalExtractor();
+    // e.g. bind to issuer + subject, for servers that accept tokens from multiple issuers
+    extractor.setPrincipalResolver(authentication -> {
+        var jwt = (Jwt) authentication.getPrincipal();
+        return jwt.getIssuer() + "|" + jwt.getSubject();
+    });
+    return extractor;
+}
+```
+
+The current `Authentication` reaches the `AuthenticationPrincipalExtractor` through the MCP transport context. If you
+need your own context extraction, define it as a `McpTransportContextExtractor<ServerRequest>` bean: it is wrapped, and
+the `Authentication` is added to its context. Do not set it with a
+`McpServerCustomizer<WebMvcModernServerTransport.Builder>`: the customizer contributed by
+`McpServerRequestStateAutoConfiguration` runs last and replaces any context extractor set by another customizer.
+If the `Authentication` is missing from the transport context, e.g. because another context extractor replaced the
+one contributed by `McpServerRequestStateAutoConfiguration`, MRTR requests fail with an error, rather than issue a
+`requestState` that any user could resume.
+
+When wiring things up manually with `mcp-server-security`, or when defining your own `RequestStateCodec`, use the
+`AuthenticationPrincipalExtractor`, and make the current `Authentication` available to the MCP server with an
+`AuthenticationMcpTransportContextExtractor`:
+
+```java
+@Bean
+RequestStateCodec requestStateCodec() {
+    return HmacRequestStateCodec.builder()
+        // Use the same key on every instance of your MCP server
+        .key(requestStateSecret)
+        .principalExtractor(new AuthenticationPrincipalExtractor())
+        .build();
+}
+
+@Bean
+McpTransportContextExtractor<ServerRequest> authenticationContextExtractor() {
+    return new AuthenticationMcpTransportContextExtractor<>();
+}
+```
+
+`AuthenticationMcpTransportContextExtractor` can wrap an existing `McpTransportContextExtractor`, to add the
+authentication to its context. Without it, the `AuthenticationPrincipalExtractor` throws an `IllegalStateException`.
+
 ### Known limitations
 
 - The deprecated SSE transport is not supported.

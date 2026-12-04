@@ -4,13 +4,16 @@ import java.util.List;
 
 import org.eclipse.aether.repository.RemoteRepository;
 import org.junit.jupiter.api.Order;
+import org.springaicommunity.mcp.security.server.boot.McpServerRequestStateAutoConfiguration;
 import org.springaicommunity.mcp.security.server.config.McpServerOAuth2Configurer;
 import org.springaicommunity.mcp.security.server.oauth2.authentication.BearerResourceMetadataTokenAuthenticationEntryPoint;
 import org.springaicommunity.mcp.security.server.oauth2.jwt.AudienceValidationJwtDecoder;
 import org.springaicommunity.mcp.security.server.oauth2.metadata.ResourceIdentifier;
+import org.springaicommunity.mcp.security.server.requeststate.AuthenticationPrincipalExtractor;
 import org.springaicommunity.mcp.security.server.session.McpSessionBindingRepository;
 import org.springaicommunity.mcp.security.tests.AllowAllCorsConfigurationSource;
 import org.springaicommunity.mcp.security.tests.streamable.sync.server.GreeterTool;
+import org.springaicommunity.mcp.security.tests.streamable.sync.server.RequestStateTool;
 
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
@@ -55,7 +58,10 @@ public class McpServerConfiguration {
 				.classes(BearerResourceMetadataTokenAuthenticationEntryPoint.class)
 				.classes(AllowAllCorsConfigurationSource.class)
 				.classes(GreeterTool.class)
+				.classes(RequestStateTool.class)
 				.scan(AudienceValidationJwtDecoder.class)
+				.scan(AuthenticationPrincipalExtractor.class)
+				.scan(McpServerRequestStateAutoConfiguration.class)
 				.scan(McpSessionBindingRepository.class)
 				.scan(McpServerOAuth2Configurer.class)
 				.scan(ResourceIdentifier.class));

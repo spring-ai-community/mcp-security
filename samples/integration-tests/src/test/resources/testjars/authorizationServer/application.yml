@@ -22,9 +22,6 @@ spring:
                 - "http://127.0.0.1:1/authorize/oauth2/code/authserver" # port is a wildcard
                 - "http://localhost:6274/oauth/callback" # mcp-inspector
                 - "http://127.0.0.1:6274/oauth/callback" # mcp-inspector
-    user:
-      name: test-user
-      password: test-password
 
 server:
   servlet:
