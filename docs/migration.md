@@ -131,3 +131,7 @@ The registration ID, here `my-mcp-server`, must match the one the transport cust
 Nothing to migrate. With Spring AI 2.1+, connections with
 `spring.ai.mcp.client.streamable-http.connections.<name>.protocol=MODERN` are secured automatically, through
 `OAuth2HttpClientMcpTransportCustomizer`. See the README for manual setup.
+
+On the server side, with `mcp-server-security-spring-boot`, WebMVC servers with
+`spring.ai.mcp.server.protocol=MODERN` bind the multi round-trip `requestState` to the authenticated user. If you
+define your own `RequestStateCodec` bean, use `AuthenticationPrincipalExtractor` to keep that binding. See the README.
