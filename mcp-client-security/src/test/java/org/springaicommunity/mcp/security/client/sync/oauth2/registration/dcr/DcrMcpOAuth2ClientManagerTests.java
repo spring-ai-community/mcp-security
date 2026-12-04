@@ -548,6 +548,40 @@ class DcrMcpOAuth2ClientManagerTests {
 			assertThat(saved.getClientName()).isEqualTo("Customized");
 		}
 
+		@Test
+		@DisplayName("Requires PKCE for confidential clients")
+		void requiresProofKeyForConfidentialClients() throws Exception {
+			configureMocks("""
+					{
+						"client_id": "client-id-123",
+						"client_secret": "client-secret",
+						"token_endpoint_auth_method": "client_secret_basic",
+						"grant_types": ["authorization_code"]
+					}
+					""");
+
+			registerClient();
+
+			var saved = repository.findByRegistrationId(REGISTRATION_ID);
+			assertThat(saved).isNotNull();
+			assertThat(saved.getClientAuthenticationMethod()).isEqualTo(ClientAuthenticationMethod.CLIENT_SECRET_BASIC);
+			assertThat(saved.getClientSettings().isRequireProofKey()).isTrue();
+		}
+
+		@Test
+		@DisplayName("Client registration customizer can disable PKCE")
+		void clientRegistrationCustomizerCanDisableProofKey() throws Exception {
+			configureMocks(DCR_RESPONSE);
+			manager.setClientRegistrationCustomizer(registration -> registration
+				.clientSettings(ClientRegistration.ClientSettings.builder().requireProofKey(false).build()));
+
+			registerClient();
+
+			var saved = repository.findByRegistrationId(REGISTRATION_ID);
+			assertThat(saved).isNotNull();
+			assertThat(saved.getClientSettings().isRequireProofKey()).isFalse();
+		}
+
 		private void registerClient() throws Exception {
 			manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL,
 					"Bearer resource_metadata=\"https://mcp.example.com/.well-known/oauth-protected-resource\"",

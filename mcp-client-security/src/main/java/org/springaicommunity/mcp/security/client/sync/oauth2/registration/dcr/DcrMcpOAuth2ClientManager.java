@@ -39,6 +39,7 @@ import org.springaicommunity.mcp.security.common.url.UrlValidator;
 
 import org.springframework.security.config.Customizer;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.client.registration.ClientRegistration.ClientSettings;
 import org.springframework.security.oauth2.client.registration.ClientRegistrations;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
@@ -284,7 +285,9 @@ public class DcrMcpOAuth2ClientManager implements McpOAuth2ClientManager {
 			DynamicClientRegistrationRequest registrationRequest,
 			DynamicClientRegistrationResponse registrationResponse, ClientRegistration originalRegistration) {
 		ClientRegistration.Builder registrationBuilder = ClientRegistration.withClientRegistration(originalRegistration)
-			.registrationId(registrationId);
+			.registrationId(registrationId)
+			// MCP clients MUST use PKCE, including confidential clients
+			.clientSettings(ClientSettings.builder().requireProofKey(true).build());
 		registrationBuilder.clientId(registrationResponse.clientId());
 
 		if (registrationResponse.clientSecret() != null) {

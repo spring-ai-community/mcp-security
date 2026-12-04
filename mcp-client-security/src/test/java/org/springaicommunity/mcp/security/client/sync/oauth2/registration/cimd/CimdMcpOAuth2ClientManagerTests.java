@@ -286,6 +286,25 @@ class CimdMcpOAuth2ClientManagerTests {
 		}
 
 		@Test
+		void requiresProofKeyForConfidentialClients() throws Exception {
+			var wwwAuthParams = WwwAuthenticateParameters.parse(WWW_AUTHENTICATE_HEADER);
+			var prm = new ProtectedResourceMetadata(RESOURCE_ID, List.of(ISSUER_URL), null);
+			var mcpMetadata = new McpMetadata(wwwAuthParams, prm);
+			when(discovery.getMcpMetadata(eq(MCP_SERVER_URL), any())).thenReturn(mcpMetadata);
+
+			manager.setClientRegistrationCustomizer(registration -> registration
+				.clientAuthenticationMethod(ClientAuthenticationMethod.PRIVATE_KEY_JWT));
+
+			manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
+
+			var registration = repository.findByRegistrationId(REGISTRATION_ID);
+			assertThat(registration).isNotNull();
+			assertThat(registration.getClientAuthenticationMethod())
+				.isEqualTo(ClientAuthenticationMethod.PRIVATE_KEY_JWT);
+			assertThat(registration.getClientSettings().isRequireProofKey()).isTrue();
+		}
+
+		@Test
 		void throwsWhenProtectedResourceMetadataHasNoAuthorizationServers() {
 			var wwwAuthParams = WwwAuthenticateParameters.parse(WWW_AUTHENTICATE_HEADER);
 			var prm = new ProtectedResourceMetadata(RESOURCE_ID, List.of(), null);

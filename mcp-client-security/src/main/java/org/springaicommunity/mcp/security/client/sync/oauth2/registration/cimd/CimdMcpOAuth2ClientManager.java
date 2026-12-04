@@ -37,6 +37,7 @@ import org.springaicommunity.mcp.security.common.url.UrlValidator;
 
 import org.springframework.security.config.Customizer;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
+import org.springframework.security.oauth2.client.registration.ClientRegistration.ClientSettings;
 import org.springframework.security.oauth2.client.registration.ClientRegistrations;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
@@ -142,6 +143,8 @@ public class CimdMcpOAuth2ClientManager implements McpOAuth2ClientManager {
 				.replace("{registrationId}", registrationId))
 			.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
 			.clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
+			// MCP clients MUST use PKCE, even if customized into confidential clients
+			.clientSettings(ClientSettings.builder().requireProofKey(true).build())
 			.redirectUri(DEFAULT_REDIRECT_URI_TEMPLATE.replace("{baseUrl}", baseUrl)
 				.replace("{registrationId}", registrationId))
 			.scope(scope);
