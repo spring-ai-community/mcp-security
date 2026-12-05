@@ -16,9 +16,12 @@
 
 package org.springaicommunity.mcp.security.client.boot;
 
+import java.util.function.Supplier;
+
 import io.modelcontextprotocol.client.McpClient;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer;
+import org.springaicommunity.mcp.security.client.sync.oauth2.McpDpopSupport;
 import org.springaicommunity.mcp.security.client.sync.oauth2.McpResourceParametersConverter;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.DelegatingMcpOAuth2ClientManager;
@@ -32,6 +35,7 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.Dy
 import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
 import org.springaicommunity.mcp.security.common.url.UrlValidator;
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
@@ -204,10 +208,15 @@ class McpOAuth2ClientConfigurations {
 		@Bean
 		@ConditionalOnMissingBean
 		OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest> mcpRefreshTokenResponseClient(
-				McpClientRegistrationRepository mcpClientRegistrationRepository) {
-			var client = new RestClientRefreshTokenTokenResponseClient();
-			client.addParametersConverter(new McpResourceParametersConverter<>(mcpClientRegistrationRepository));
-			return client;
+				McpClientRegistrationRepository mcpClientRegistrationRepository,
+				ObjectProvider<McpDpopSupport> dpopSupport) {
+			Supplier<RestClientRefreshTokenTokenResponseClient> factory = () -> {
+				var client = new RestClientRefreshTokenTokenResponseClient();
+				client.addParametersConverter(new McpResourceParametersConverter<>(mcpClientRegistrationRepository));
+				return client;
+			};
+			var dpop = dpopSupport.getIfAvailable();
+			return dpop != null ? dpop.tokenResponseClient(factory) : factory.get();
 		}
 
 	}
@@ -260,6 +269,12 @@ class McpOAuth2ClientConfigurations {
 	 */
 	@Configuration(proxyBeanMethods = false)
 	static class McpClientOAuth2ConfigurerConfiguration {
+
+		@Bean
+		@ConditionalOnMissingBean
+		McpDpopSupport mcpDpopSupport(McpOAuth2ClientProperties properties) {
+			return new McpDpopSupport(properties.getDpopRegistrations());
+		}
 
 		/**
 		 * Runs first, so that user-defined customizer beans, and the customizer passed to

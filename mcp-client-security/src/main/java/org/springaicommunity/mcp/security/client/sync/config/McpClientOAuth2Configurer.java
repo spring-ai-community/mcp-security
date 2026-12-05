@@ -17,11 +17,13 @@
 package org.springaicommunity.mcp.security.client.sync.config;
 
 import java.util.Map;
+import java.util.function.Supplier;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.oauth2.IssuerValidatingAuthorizationCodeAuthenticationProvider;
+import org.springaicommunity.mcp.security.client.sync.oauth2.McpDpopSupport;
 import org.springaicommunity.mcp.security.client.sync.oauth2.McpResourceAuthorizationRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.McpResourceParametersConverter;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
@@ -119,6 +121,8 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 	@Override
 	public void init(HttpSecurity http) {
 		var clientRegistrationRepository = getClientRegistrationRepository(http);
+		var dpop = http.getSharedObject(ApplicationContext.class) != null ? getOptionalBean(http, McpDpopSupport.class)
+				: null;
 
 		http.oauth2Client(oauth2Client -> {
 			if (!Boolean.FALSE.equals(this.issParameterValidation)) {
@@ -130,14 +134,24 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 					var authRequestResolver = new DefaultOAuth2AuthorizationRequestResolver(
 							mcpClientRegistrationRepository,
 							OAuth2AuthorizationRequestRedirectFilter.DEFAULT_AUTHORIZATION_REQUEST_BASE_URI);
-					authRequestResolver.setAuthorizationRequestCustomizer(
-							new McpResourceAuthorizationRequestCustomizer(mcpClientRegistrationRepository));
+					var resourceCustomizer = new McpResourceAuthorizationRequestCustomizer(
+							mcpClientRegistrationRepository);
+					authRequestResolver.setAuthorizationRequestCustomizer(builder -> {
+						resourceCustomizer.accept(builder);
+						if (dpop != null) {
+							dpop.customizeAuthorizationRequest(builder);
+						}
+					});
 
 					authorizationCode.authorizationRequestResolver(authRequestResolver);
-					var tokenResponseClient = new RestClientAuthorizationCodeTokenResponseClient();
-					tokenResponseClient
-						.addParametersConverter(new McpResourceParametersConverter<>(mcpClientRegistrationRepository));
-					authorizationCode.accessTokenResponseClient(tokenResponseClient);
+					Supplier<RestClientAuthorizationCodeTokenResponseClient> factory = () -> {
+						var client = new RestClientAuthorizationCodeTokenResponseClient();
+						client.addParametersConverter(
+								new McpResourceParametersConverter<>(mcpClientRegistrationRepository));
+						return client;
+					};
+					authorizationCode
+						.accessTokenResponseClient(dpop != null ? dpop.tokenResponseClient(factory) : factory.get());
 				});
 			}
 			else {
