@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.oauth2.AuthorizationRetryFilter;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientAlreadyExistsException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientRegistrationNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
@@ -42,8 +43,9 @@ import org.springframework.web.util.UriComponentsBuilder;
  * {@link ClientAuthorizationRequiredException}. When the client already exists, the
  * access token was rejected, for example because it expired or was revoked: it throws
  * {@link ClientAuthorizationRequiredException} so that the user authorizes the client
- * again. When the manager does not support the authorization server, or the base URL
- * cannot be resolved, it returns {@code false}.</li>
+ * again. If the server rejects the resumed request after reauthorization, it returns
+ * {@code false}. When the manager does not support the authorization server, or the base
+ * URL cannot be resolved, it returns {@code false}.</li>
  * <li>On a {@code 403} with {@code insufficient_scope}, it adds the scopes to the
  * registration, then throws {@link ClientAuthorizationRequiredException}. Without new
  * scopes, it returns {@code false}.</li>
@@ -134,6 +136,12 @@ public class OAuth2AuthorizationErrorHandler implements McpHttpAuthorizationErro
 			this.clientManager.registerClient(this.registrationId, serverUrl, wwwAuthenticateHeader, baseUrl);
 		}
 		catch (ClientAlreadyExistsException ex) {
+			var requestAttributes = AuthenticationMcpTransportContextProvider.getRequestAttributes(context);
+			if (requestAttributes != null
+					&& !AuthorizationRetryFilter.allowRetry(requestAttributes.getRequest(), this.registrationId)) {
+				log.debug("Client [{}] was already reauthorized for this request", this.registrationId);
+				return false;
+			}
 			// The access token was rejected: expired, revoked, ...
 			log.debug("Client [{}] already exists, the user must authorize it again", this.registrationId);
 			throw new ClientAuthorizationRequiredException(this.registrationId);
