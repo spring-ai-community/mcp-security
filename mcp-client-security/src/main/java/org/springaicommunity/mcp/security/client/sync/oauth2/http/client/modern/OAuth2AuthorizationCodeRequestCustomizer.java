@@ -20,11 +20,17 @@ import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.modern.client.transport.McpHttpRequest;
 import io.modelcontextprotocol.modern.client.transport.McpHttpRequestCustomizer;
 import io.modelcontextprotocol.modern.client.transport.McpHttpRequestHeaders;
+import io.modelcontextprotocol.modern.client.transport.McpHttpResponseInfo;
+import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springaicommunity.mcp.security.client.sync.oauth2.McpDpopSupport;
+import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.WwwAuthenticateParameters;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.common.OAuth2AuthorizationCodeAccessTokenResolver;
 
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.HttpStatus;
+import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 
@@ -45,10 +51,19 @@ public class OAuth2AuthorizationCodeRequestCustomizer implements McpHttpRequestC
 
 	private final OAuth2AuthorizationCodeAccessTokenResolver accessTokenResolver;
 
+	private final String registrationId;
+
+	private @Nullable McpDpopSupport dpopSupport;
+
 	public OAuth2AuthorizationCodeRequestCustomizer(OAuth2AuthorizedClientManager authorizedClientManager,
 			ClientRegistrationRepository clientRegistrationRepository, String clientRegistrationId) {
 		this.accessTokenResolver = new OAuth2AuthorizationCodeAccessTokenResolver(authorizedClientManager,
 				clientRegistrationRepository, clientRegistrationId);
+		this.registrationId = clientRegistrationId;
+	}
+
+	public void setDpopSupport(McpDpopSupport dpopSupport) {
+		this.dpopSupport = dpopSupport;
 	}
 
 	@Override
@@ -58,7 +73,35 @@ public class OAuth2AuthorizationCodeRequestCustomizer implements McpHttpRequestC
 			log.debug("No token for {}", request);
 			return;
 		}
-		headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken.getTokenValue());
+		var dpop = this.dpopSupport;
+		if (OAuth2AccessToken.TokenType.DPOP.equals(accessToken.getTokenType())) {
+			if (dpop == null || !dpop.isEnabled(this.registrationId)) {
+				throw new IllegalStateException("DPoP is disabled for " + this.registrationId);
+			}
+			headers.set(HttpHeaders.AUTHORIZATION, "DPoP " + accessToken.getTokenValue());
+			headers.set(McpDpopSupport.PROOF_HEADER, dpop.resourceProof(this.registrationId, request.httpMethod(),
+					request.uri(), accessToken.getTokenValue()));
+		}
+		else {
+			headers.set(HttpHeaders.AUTHORIZATION, "Bearer " + accessToken.getTokenValue());
+		}
+	}
+
+	public boolean handleDpopNonce(McpHttpRequest request, McpHttpResponseInfo response, McpTransportContext context) {
+		var dpop = this.dpopSupport;
+		if (dpop == null || !dpop.isEnabled(this.registrationId)
+				|| response.statusCode() != HttpStatus.UNAUTHORIZED.value()) {
+			return false;
+		}
+		var nonce = McpDpopSupport.readNonce(response.headers().allValues(McpDpopSupport.NONCE_HEADER));
+		if (nonce == null || response.headers()
+			.allValues(HttpHeaders.WWW_AUTHENTICATE)
+			.stream()
+			.noneMatch(header -> McpDpopSupport.USE_NONCE.equals(WwwAuthenticateParameters.getError(header, "DPoP")))) {
+			return false;
+		}
+		dpop.rememberResourceNonce(this.registrationId, request.uri(), nonce);
+		return true;
 	}
 
 	/**

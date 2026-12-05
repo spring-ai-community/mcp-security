@@ -16,6 +16,7 @@
 
 package org.springaicommunity.mcp.security.client.sync.oauth2.http.client.modern;
 
+import java.net.http.HttpClient;
 import java.util.function.Function;
 
 import io.modelcontextprotocol.modern.client.transport.HttpClientMcpTransport;
@@ -24,6 +25,7 @@ import io.modelcontextprotocol.modern.client.transport.McpHttpRequestCustomizer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springaicommunity.mcp.security.client.sync.oauth2.McpDpopSupport;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
@@ -76,6 +78,8 @@ public class OAuth2HttpClientMcpTransportCustomizer implements McpClientCustomiz
 	private final Function<String, @Nullable String> registrationIdResolver;
 
 	private @Nullable String baseUrl;
+
+	private @Nullable McpDpopSupport dpopSupport;
 
 	/**
 	 * Create a customizer that uses the MCP client connection name as the OAuth2 client
@@ -145,6 +149,10 @@ public class OAuth2HttpClientMcpTransportCustomizer implements McpClientCustomiz
 		this.baseUrl = baseUrl;
 	}
 
+	public void setDpopSupport(McpDpopSupport dpopSupport) {
+		this.dpopSupport = dpopSupport;
+	}
+
 	@Override
 	public void customize(String name, HttpClientMcpTransport.Builder transportBuilder) {
 		String registrationId = this.registrationIdResolver.apply(name);
@@ -156,13 +164,26 @@ public class OAuth2HttpClientMcpTransportCustomizer implements McpClientCustomiz
 
 		var requestCustomizer = new OAuth2AuthorizationCodeRequestCustomizer(this.authorizedClientManager,
 				this.clientRegistrationRepository, registrationId);
+		var dpop = this.dpopSupport;
+		if (dpop != null && dpop.isEnabled(registrationId)) {
+			requestCustomizer.setDpopSupport(dpop);
+			transportBuilder.customizeClient(client -> client.followRedirects(HttpClient.Redirect.NEVER));
+		}
 		var errorHandler = new OAuth2AuthorizationErrorHandler(this.mcpOAuth2ClientManager, registrationId);
 		if (this.baseUrl != null) {
 			errorHandler.setBaseUrl(this.baseUrl);
 		}
 
 		transportBuilder.requestCustomizer(McpHttpRequestCustomizer.fromSync(requestCustomizer));
-		transportBuilder.authorizationErrorHandler(McpHttpAuthorizationErrorHandler.fromSync(errorHandler));
+		transportBuilder
+			.authorizationErrorHandler(
+					McpHttpAuthorizationErrorHandler
+						.fromSync(
+								dpop != null && dpop.isEnabled(registrationId)
+										? (request, response,
+												context) -> requestCustomizer.handleDpopNonce(request, response,
+														context) || errorHandler.handle(request, response, context)
+										: errorHandler));
 		log.debug("OAuth2 request customizer and authorization error handler configured for transport [{}]", name);
 	}
 

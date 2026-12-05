@@ -16,18 +16,23 @@
 
 package org.springaicommunity.mcp.security.client.boot;
 
+import java.net.http.HttpClient;
+
 import io.modelcontextprotocol.modern.client.McpClient;
 import io.modelcontextprotocol.modern.client.transport.HttpClientMcpTransport;
+import io.modelcontextprotocol.modern.client.transport.McpHttpAuthorizationErrorHandler;
 import io.modelcontextprotocol.modern.client.transport.McpHttpRequestCustomizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.oauth2.McpDpopSupport;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.modern.OAuth2AuthorizationCodeRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.modern.OAuth2HttpClientMcpTransportCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpClientCommonProperties;
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -97,10 +102,11 @@ class HttpClientMcpTransportAutoConfiguration {
 	OAuth2HttpClientMcpTransportCustomizer oauth2HttpClientMcpTransportCustomizer(
 			OAuth2AuthorizedClientManager authorizedClientManager,
 			ClientRegistrationRepository clientRegistrationRepository, McpOAuth2ClientManager mcpOAuth2ClientManager,
-			McpOAuth2ClientProperties properties) {
+			McpOAuth2ClientProperties properties, ObjectProvider<McpDpopSupport> dpopSupport) {
 		log.debug("Configuring OAuth2 modern transport customizer with client registration support");
 		var customizer = new OAuth2HttpClientMcpTransportCustomizer(authorizedClientManager,
 				clientRegistrationRepository, mcpOAuth2ClientManager);
+		dpopSupport.ifAvailable(customizer::setDpopSupport);
 		if (StringUtils.hasText(properties.getBaseUrl())) {
 			customizer.setBaseUrl(properties.getBaseUrl());
 		}
@@ -119,7 +125,7 @@ class HttpClientMcpTransportAutoConfiguration {
 	McpClientCustomizer<HttpClientMcpTransport.Builder> preRegisteredClientMcpTransportCustomizer(
 			ClientRegistrationRepository clientRegistrationRepository,
 			OAuth2ClientProperties clientRegistrationProperties,
-			OAuth2AuthorizedClientManager oAuth2AuthorizedClientManager) {
+			OAuth2AuthorizedClientManager oAuth2AuthorizedClientManager, ObjectProvider<McpDpopSupport> dpopSupport) {
 
 		var registrationIds = clientRegistrationProperties.getRegistration().keySet();
 		if (registrationIds.size() == 1) {
@@ -130,6 +136,13 @@ class HttpClientMcpTransportAutoConfiguration {
 				var customizer = new OAuth2AuthorizationCodeRequestCustomizer(oAuth2AuthorizedClientManager,
 						clientRegistrationRepository, registrationId);
 				customizer.setFailOnMissingClientRegistration(true);
+				var dpop = dpopSupport.getIfAvailable();
+				if (dpop != null && dpop.isEnabled(registrationId)) {
+					customizer.setDpopSupport(dpop);
+					transport.customizeClient(client -> client.followRedirects(HttpClient.Redirect.NEVER));
+					transport.authorizationErrorHandler(
+							McpHttpAuthorizationErrorHandler.fromSync(customizer::handleDpopNonce));
+				}
 				transport.requestCustomizer(McpHttpRequestCustomizer.fromSync(customizer));
 			};
 		}

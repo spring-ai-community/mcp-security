@@ -106,6 +106,25 @@ public final class WwwAuthenticateParameters {
 		return null;
 	}
 
+	/**
+	 * Read the error parameter of a challenge, including challenges without resource
+	 * metadata.
+	 */
+	public static @Nullable String getError(String wwwAuthenticateHeader, String scheme) {
+		Matcher challengeMatcher = CHALLENGE_PATTERN.matcher(wwwAuthenticateHeader.trim());
+		while (challengeMatcher.find()) {
+			if (scheme.equalsIgnoreCase(challengeMatcher.group(1))) {
+				Matcher params = AUTH_PARAM_PATTERN.matcher(challengeMatcher.group(2));
+				while (params.find()) {
+					if ("error".equalsIgnoreCase(params.group(1))) {
+						return params.group(2) != null ? params.group(2) : params.group(3);
+					}
+				}
+			}
+		}
+		return null;
+	}
+
 	@Override
 	public String toString() {
 		return "WwwAuthenticateParameters[resourceMetadata=%s, parameters=%s]".formatted(this.resourceMetadata,

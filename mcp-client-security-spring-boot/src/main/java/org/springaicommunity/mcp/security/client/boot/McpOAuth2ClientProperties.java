@@ -16,6 +16,8 @@
 
 package org.springaicommunity.mcp.security.client.boot;
 
+import java.util.Set;
+
 import org.jspecify.annotations.Nullable;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
@@ -46,6 +48,19 @@ public class McpOAuth2ClientProperties {
 	private DynamicClientRegistration dynamicClientRegistration = new DynamicClientRegistration();
 
 	private Cimd cimd = new Cimd();
+
+	/**
+	 * OAuth2 registration IDs that use DPoP with the modern Streamable HTTP client.
+	 */
+	private Set<String> dpopRegistrations = Set.of();
+
+	public Set<String> getDpopRegistrations() {
+		return this.dpopRegistrations;
+	}
+
+	public void setDpopRegistrations(Set<String> dpopRegistrations) {
+		this.dpopRegistrations = dpopRegistrations;
+	}
 
 	public boolean isAllowLoopbackAddresses() {
 		return allowLoopbackAddresses;

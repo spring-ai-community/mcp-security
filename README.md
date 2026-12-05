@@ -1149,6 +1149,29 @@ class Example {
 }
 ```
 
+### DPoP for modern Streamable HTTP clients
+
+Enable [DPoP (RFC 9449)](https://www.rfc-editor.org/rfc/rfc9449) for individual OAuth2
+registrations by listing their registration IDs. Use these registrations with modern
+Streamable HTTP connections and an authorization server that supports ES256.
+
+```yaml
+spring.ai.mcp.client.authorization.dpop-registrations:
+  - my-mcp-server
+```
+
+The client generates an in-memory signing key for each enabled registration and uses it
+for the authorization-code and refresh grants. For DPoP tokens, each MCP request carries a
+fresh signed proof. The client retries token-endpoint and MCP-server nonce challenges once,
+with separate nonce state for each server. The modern transport exposes MCP-server nonces
+through its authorization error handler.
+
+The signing keys live for the lifetime of the application. If authorized clients are persisted,
+reauthorize after a restart to obtain tokens bound to the new key. If you supply your own
+authorized-client manager, configure its refresh-token response client with
+`McpDpopSupport.tokenResponseClient(...)` and the same `McpDpopSupport` bean used by
+the transport.
+
 ### Customize HTTP requests beyond MCP Security's OAuth2 support
 
 MCP Security's default client support integrates with Spring Security to add OAuth2 support. Essentially, it gets a
