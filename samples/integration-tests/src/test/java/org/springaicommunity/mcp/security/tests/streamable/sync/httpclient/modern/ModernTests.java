@@ -26,7 +26,6 @@ import org.htmlunit.util.WebConnectionWrapper;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
@@ -271,7 +270,6 @@ class ModernTests {
 
 	@Test
 	@DisplayName("When the MCP server rejects every access token, the user authorizes again only once")
-	@Disabled("enable when implementing https://github.com/spring-ai-community/mcp-security/issues/143")
 	void allAccessTokensRejected() throws IOException {
 		var registrationId = UUID.randomUUID().toString();
 		ensureAuthServerLogin();

@@ -1057,6 +1057,10 @@ Modern connections use `HttpClientMcpTransport` instead of `HttpClientStreamable
 connections, next to the `OAuth2HttpClientTransportCustomizer` for legacy connections. An application can talk to
 legacy and modern servers at the same time.
 
+With `McpClientOAuth2Configurer`, an HTTP 401 from a modern MCP server can trigger one
+reauthorization per client registration while Spring Security resumes the browser request.
+If the server also rejects the replacement token, the transport surfaces the HTTP 401.
+
 To configure it manually, expose an `OAuth2HttpClientMcpTransportCustomizer` bean. It takes the same constructor
 arguments as `OAuth2HttpClientTransportCustomizer`. Without the Boot auto-configuration, also set the
 `AuthenticationMcpTransportContextProvider` on modern clients:
