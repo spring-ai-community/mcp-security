@@ -16,9 +16,6 @@
 
 package org.springaicommunity.mcp.security.client.boot;
 
-import io.modelcontextprotocol.client.McpClient;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
-import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.McpResourceParametersConverter;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.DelegatingMcpOAuth2ClientManager;
@@ -29,21 +26,20 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ScopeS
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd.CimdMcpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrMcpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationService;
-import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
 import org.springaicommunity.mcp.security.common.url.UrlValidator;
-import org.springframework.ai.mcp.customizer.McpClientCustomizer;
+
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
-import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
+import org.springframework.boot.autoconfigure.condition.NoneNestedConditions;
 import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientProperties;
 import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientPropertiesMapper;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Conditional;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.Ordered;
-import org.springframework.core.annotation.Order;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.oauth2.client.ClientCredentialsOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2ClientCredentialsGrantRequest;
@@ -51,29 +47,12 @@ import org.springframework.security.oauth2.client.endpoint.OAuth2RefreshTokenGra
 import org.springframework.security.oauth2.client.endpoint.RestClientClientCredentialsTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.RestClientRefreshTokenTokenResponseClient;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.util.StringUtils;
 
 /**
- * Configurations for MCP OAuth2 Client support. Creates an
- * {@link McpClientRegistrationRepository} for storing client registrations for MCP
- * clients, as well as the infrastructure to register clients with Client ID Metadata
- * Documents (CIMD) and dynamic client registration (DCR). When both are enabled, CIMD is
- * tried first, then DCR.
- * <p>
- * CIMD is enabled by default, and can be turned off via
- * {@code spring.ai.mcp.client.authorization.cimd.enabled=false}. DCR is disabled by
- * default, and can be turned on via
- * {@code spring.ai.mcp.client.authorization.dynamic-client-registration.enabled=true}.
- * <p>
- * If client registrations are found under
- * {@code spring.security.oauth2.client.registration}, they are add to the
- * {@link McpClientRegistrationRepository}, but the OAuth2 resource identifier associated
- * will be null.
+ * Configurations imported by {@link McpOAuth2ClientAutoConfiguration}, in order: the
+ * {@link McpClientRegistrationRepository} first, then the beans that need it.
  *
  * @author Daniel Garnier-Moiroux
- * @see <a href=
- * "https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization">MCP
- * Specification: authorization</a>
  */
 class McpOAuth2ClientConfigurations {
 
@@ -93,141 +72,61 @@ class McpOAuth2ClientConfigurations {
 	}
 
 	@Configuration(proxyBeanMethods = false)
-	static class McpMetadataDiscoveryConfiguration {
-
-		@Bean
-		@ConditionalOnMissingBean
-		UrlValidator urlValidator(McpOAuth2ClientProperties properties) {
-			return new DefaultUrlValidator(properties.isAllowLoopbackAddresses());
-		}
-
-		@Bean
-		@ConditionalOnMissingBean
-		McpMetadataDiscoveryService mcpMetadataDiscoveryService(UrlValidator urlValidator) {
-			return new McpMetadataDiscoveryService(urlValidator);
-		}
-
-	}
-
-	@Configuration(proxyBeanMethods = false)
-	@ConditionalOnProperty(prefix = McpOAuth2ClientProperties.CONFIG_PREFIX,
-			name = "dynamic-client-registration.enabled", havingValue = "true")
-	static class DynamicClientRegistrationConfiguration {
-
-		@Bean
-		@ConditionalOnMissingBean
-		DynamicClientRegistrationService dynamicClientRegistrationService(UrlValidator urlValidator) {
-			return new DynamicClientRegistrationService(urlValidator);
-		}
-
-	}
-
-	@Configuration(proxyBeanMethods = false)
 	@ConditionalOnBean(McpClientRegistrationRepository.class)
-	@ConditionalOnMissingBean(McpOAuth2ClientManager.class)
-	static class OAuth2ClientManagerConfiguration {
-
-		@Bean
-		@ConditionalOnProperty(prefix = McpOAuth2ClientProperties.CONFIG_PREFIX, name = "cimd.enabled",
-				havingValue = "true", matchIfMissing = true)
-		@ConditionalOnProperty(prefix = McpOAuth2ClientProperties.CONFIG_PREFIX,
-				name = "dynamic-client-registration.enabled", havingValue = "false", matchIfMissing = true)
-		@ConditionalOnBean({ McpMetadataDiscoveryService.class, UrlValidator.class })
-		@ConditionalOnMissingBean(McpOAuth2ClientManager.class)
-		CimdMcpOAuth2ClientManager cimdMcpOAuth2ClientManager(
-				McpClientRegistrationRepository mcpClientRegistrationRepository,
-				McpMetadataDiscoveryService mcpMetadataDiscoveryService, UrlValidator urlValidator) {
-			return new CimdMcpOAuth2ClientManager(mcpMetadataDiscoveryService, mcpClientRegistrationRepository,
-					urlValidator);
-		}
-
-		@Bean
-		@ConditionalOnProperty(prefix = McpOAuth2ClientProperties.CONFIG_PREFIX, name = "cimd.enabled",
-				havingValue = "false", matchIfMissing = false)
-		@ConditionalOnProperty(prefix = McpOAuth2ClientProperties.CONFIG_PREFIX,
-				name = "dynamic-client-registration.enabled", havingValue = "true", matchIfMissing = false)
-		@ConditionalOnBean({ DynamicClientRegistrationService.class, McpMetadataDiscoveryService.class,
-				UrlValidator.class })
-		DcrMcpOAuth2ClientManager dcrMcpOAuth2ClientManager(
-				McpClientRegistrationRepository mcpClientRegistrationRepository,
-				DynamicClientRegistrationService dynamicClientRegistrationService,
-				McpMetadataDiscoveryService mcpMetadataDiscoveryService, UrlValidator urlValidator) {
-			return new DcrMcpOAuth2ClientManager(mcpClientRegistrationRepository, dynamicClientRegistrationService,
-					mcpMetadataDiscoveryService, urlValidator);
-		}
-
-		@Bean
-		@ConditionalOnProperty(prefix = McpOAuth2ClientProperties.CONFIG_PREFIX, name = "cimd.enabled",
-				havingValue = "true", matchIfMissing = true)
-		@ConditionalOnProperty(prefix = McpOAuth2ClientProperties.CONFIG_PREFIX,
-				name = "dynamic-client-registration.enabled", havingValue = "true", matchIfMissing = false)
-		@ConditionalOnBean({ DynamicClientRegistrationService.class, McpMetadataDiscoveryService.class,
-				UrlValidator.class })
-		DelegatingMcpOAuth2ClientManager mcpOAuth2ClientManager(
-				McpClientRegistrationRepository mcpClientRegistrationRepository,
-				DynamicClientRegistrationService dynamicClientRegistrationService,
-				McpMetadataDiscoveryService mcpMetadataDiscoveryService, UrlValidator urlValidator) {
-			var cimd = new CimdMcpOAuth2ClientManager(mcpMetadataDiscoveryService, mcpClientRegistrationRepository,
-					urlValidator);
-			var dcr = new DcrMcpOAuth2ClientManager(mcpClientRegistrationRepository, dynamicClientRegistrationService,
-					mcpMetadataDiscoveryService, urlValidator);
-			return new DelegatingMcpOAuth2ClientManager(cimd, dcr);
-		}
-
-		@Bean
-		@ConditionalOnProperty(prefix = McpOAuth2ClientProperties.CONFIG_PREFIX, name = "cimd.enabled",
-				havingValue = "false", matchIfMissing = false)
-		@ConditionalOnProperty(prefix = McpOAuth2ClientProperties.CONFIG_PREFIX,
-				name = "dynamic-client-registration.enabled", havingValue = "false", matchIfMissing = true)
-		@ConditionalOnMissingBean({ DynamicClientRegistrationService.class })
-		ScopeStepUpMcpOAuth2ClientManager scopeStepUpMcpOAuth2ClientManager(
-				McpClientRegistrationRepository mcpClientRegistrationRepository) {
-			return new ScopeStepUpMcpOAuth2ClientManager(mcpClientRegistrationRepository);
-		}
-
-	}
-
-	/**
-	 * Adds the RFC 8707 {@code resource} parameter to refresh token requests. Spring
-	 * Security's default {@link OAuth2AuthorizedClientManager} uses this
-	 * {@link OAuth2AccessTokenResponseClient} when it refreshes tokens.
-	 * <p>
-	 * Backs off when a {@link RefreshTokenOAuth2AuthorizedClientProvider} bean is
-	 * defined: Spring Security would otherwise override that provider's response client
-	 * with this one.
-	 */
-	@Configuration(proxyBeanMethods = false)
-	@ConditionalOnBean(McpClientRegistrationRepository.class)
-	@ConditionalOnMissingBean(RefreshTokenOAuth2AuthorizedClientProvider.class)
-	static class RefreshTokenConfiguration {
+	static class McpOAuth2ClientManagerConfiguration {
 
 		@Bean
 		@ConditionalOnMissingBean
-		OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest> mcpRefreshTokenResponseClient(
-				McpClientRegistrationRepository mcpClientRegistrationRepository) {
-			var client = new RestClientRefreshTokenTokenResponseClient();
-			client.addParametersConverter(new McpResourceParametersConverter<>(mcpClientRegistrationRepository));
-			return client;
+		McpOAuth2ClientManager mcpOAuth2ClientManager(McpOAuth2ClientProperties properties,
+				McpClientRegistrationRepository registrationRepository,
+				McpMetadataDiscoveryService metadataDiscoveryService, UrlValidator urlValidator,
+				ObjectProvider<DynamicClientRegistrationService> dynamicClientRegistrationService) {
+			boolean cimdEnabled = properties.getCimd().isEnabled();
+			boolean dcrEnabled = properties.getDynamicClientRegistration().isEnabled();
+			if (!cimdEnabled && !dcrEnabled) {
+				return new ScopeStepUpMcpOAuth2ClientManager(registrationRepository);
+			}
+			var cimd = new CimdMcpOAuth2ClientManager(metadataDiscoveryService, registrationRepository, urlValidator);
+			if (!dcrEnabled) {
+				return cimd;
+			}
+			var dcr = new DcrMcpOAuth2ClientManager(registrationRepository,
+					dynamicClientRegistrationService.getObject(), metadataDiscoveryService, urlValidator);
+			return cimdEnabled ? new DelegatingMcpOAuth2ClientManager(cimd, dcr) : dcr;
 		}
 
-	}
+		/**
+		 * Adds the RFC 8707 {@code resource} parameter to refresh token requests, made by
+		 * Spring Security's default {@link OAuth2AuthorizedClientManager} and by the MCP
+		 * transports. Uses the refresh token {@link OAuth2AccessTokenResponseClient}
+		 * bean, if there is one. Backs off when there is any
+		 * {@link OAuth2AuthorizedClientProvider} bean, so that Spring Security uses that
+		 * provider configuration unchanged.
+		 */
+		@Bean
+		@ConditionalOnMissingBean(OAuth2AuthorizedClientProvider.class)
+		RefreshTokenOAuth2AuthorizedClientProvider mcpRefreshTokenAuthorizedClientProvider(
+				McpClientRegistrationRepository mcpClientRegistrationRepository,
+				ObjectProvider<OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest>> refreshTokenResponseClient) {
+			var provider = new RefreshTokenOAuth2AuthorizedClientProvider();
+			provider.setAccessTokenResponseClient(refreshTokenResponseClient.getIfUnique(() -> {
+				var client = new RestClientRefreshTokenTokenResponseClient();
+				client.addParametersConverter(new McpResourceParametersConverter<>(mcpClientRegistrationRepository));
+				return client;
+			}));
+			return provider;
+		}
 
-	/**
-	 * Adds the RFC 8707 {@code resource} parameter to client credentials token requests.
-	 * Spring Security's default {@link OAuth2AuthorizedClientManager} uses this
-	 * {@link OAuth2AccessTokenResponseClient} for the {@code client_credentials} grant.
-	 * <p>
-	 * Backs off when a {@link ClientCredentialsOAuth2AuthorizedClientProvider} bean is
-	 * defined: Spring Security would otherwise override that provider's response client
-	 * with this one.
-	 */
-	@Configuration(proxyBeanMethods = false)
-	@ConditionalOnBean(McpClientRegistrationRepository.class)
-	@ConditionalOnMissingBean(ClientCredentialsOAuth2AuthorizedClientProvider.class)
-	static class ClientCredentialsConfiguration {
-
+		/**
+		 * Adds the RFC 8707 {@code resource} parameter to client credentials token
+		 * requests made by Spring Security's default
+		 * {@link OAuth2AuthorizedClientManager}. Backs off when there is a
+		 * {@link ClientCredentialsOAuth2AuthorizedClientProvider} bean: Spring Security
+		 * would otherwise override that provider's response client with this one.
+		 */
 		@Bean
 		@ConditionalOnMissingBean
+		@Conditional(NoClientCredentialsProviderCondition.class)
 		OAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest> mcpClientCredentialsTokenResponseClient(
 				McpClientRegistrationRepository mcpClientRegistrationRepository) {
 			var client = new RestClientClientCredentialsTokenResponseClient();
@@ -237,44 +136,15 @@ class McpOAuth2ClientConfigurations {
 
 	}
 
-	@Configuration(proxyBeanMethods = false)
-	static class McpClientConfiguration {
+	static class NoClientCredentialsProviderCondition extends NoneNestedConditions {
 
-		/**
-		 * Runs first, so that a user-defined customizer can set another transport context
-		 * provider.
-		 */
-		@Bean
-		@Order(Ordered.HIGHEST_PRECEDENCE)
-		McpClientCustomizer<McpClient.SyncSpec> mcpClientTransportContextProviderCustomizer() {
-			var transportContextProvider = new AuthenticationMcpTransportContextProvider();
-			return (name, client) -> client.transportContextProvider(transportContextProvider);
+		NoClientCredentialsProviderCondition() {
+			super(ConfigurationPhase.REGISTER_BEAN);
 		}
 
-	}
+		@ConditionalOnBean(ClientCredentialsOAuth2AuthorizedClientProvider.class)
+		static class ClientCredentialsProviderPresent {
 
-	/**
-	 * Applies {@link McpOAuth2ClientProperties} to every
-	 * {@link McpClientOAuth2Configurer} added to a filter chain with
-	 * {@code http.with(mcpClientOAuth2(), customizer)}.
-	 */
-	@Configuration(proxyBeanMethods = false)
-	static class McpClientOAuth2ConfigurerConfiguration {
-
-		/**
-		 * Runs first, so that user-defined customizer beans, and the customizer passed to
-		 * {@code http.with(...)}, can override the properties.
-		 */
-		@Bean
-		@Order(Ordered.HIGHEST_PRECEDENCE)
-		Customizer<McpClientOAuth2Configurer> mcpClientOAuth2PropertiesCustomizer(
-				McpOAuth2ClientProperties properties) {
-			return configurer -> {
-				configurer.cimd(properties.getCimd().isEnabled());
-				if (StringUtils.hasText(properties.getBaseUrl())) {
-					configurer.baseUrl(properties.getBaseUrl());
-				}
-			};
 		}
 
 	}

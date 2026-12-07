@@ -31,14 +31,13 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 
-import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.oauth2.client.ClientAuthorizationRequiredException;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -181,13 +180,9 @@ class OAuth2HttpClientMcpTransportCustomizerTests {
 		}
 
 		private static McpTransportContext servletRequestContext() {
-			var servletRequest = new MockHttpServletRequest("POST", "/ctx/chat");
-			servletRequest.setScheme("https");
-			servletRequest.setServerName("app.example.com");
-			servletRequest.setServerPort(443);
-			servletRequest.setContextPath("/ctx");
-			return McpTransportContext.create(Map.of(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY,
-					new ServletRequestAttributes(servletRequest)));
+			return new McpOAuth2ClientContext(new TestingAuthenticationToken("user", "password"),
+					"https://app.example.com/ctx")
+				.toTransportContext();
 		}
 
 	}

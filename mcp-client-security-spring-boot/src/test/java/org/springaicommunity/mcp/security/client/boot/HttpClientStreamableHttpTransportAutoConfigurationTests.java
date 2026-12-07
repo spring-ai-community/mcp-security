@@ -20,23 +20,32 @@ import java.util.Arrays;
 import java.util.List;
 
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
+import io.modelcontextprotocol.client.transport.customizer.McpSyncHttpClientRequestCustomizer;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+import org.springaicommunity.mcp.security.client.sync.oauth2.McpOAuth2AuthorizedClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2AuthorizationCodeSyncHttpRequestCustomizer;
+import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2ClientCredentialsSyncHttpRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HttpClientTransportCustomizer;
 
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.ResolvableType;
+import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.ClientCredentialsOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
+import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -53,7 +62,52 @@ class HttpClientStreamableHttpTransportAutoConfigurationTests {
 
 	private final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
 		.withConfiguration(AutoConfigurations.of(McpOAuth2ClientAutoConfiguration.class,
-				HttpClientStreamableHttpTransportAutoConfiguration.class));
+				OAuth2ClientAutoConfiguration.class, HttpClientStreamableHttpTransportAutoConfiguration.class));
+
+	@Test
+	void customizerStoresTokensByPrincipal() {
+		this.contextRunner.run(context -> assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class))
+			.extracting("authorizedClientManager")
+			.isInstanceOf(McpOAuth2AuthorizedClientManager.class)
+			.extracting("delegate.authorizedClientService")
+			.isSameAs(context.getBean(OAuth2AuthorizedClientService.class)));
+	}
+
+	@Test
+	void customizerDoesNotUseOAuth2AuthorizedClientManagerBean() {
+		this.contextRunner.withUserConfiguration(CustomOAuth2AuthorizedClientManagerConfiguration.class)
+			.run(context -> assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class))
+				.extracting("authorizedClientManager")
+				.isInstanceOf(McpOAuth2AuthorizedClientManager.class)
+				.isNotSameAs(context.getBean(OAuth2AuthorizedClientManager.class)));
+	}
+
+	@Test
+	void customizerRefreshesTokensWithMcpRefreshTokenProvider() {
+		this.contextRunner.run(context -> assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class))
+			.extracting("authorizedClientManager.delegate.authorizedClientProvider.authorizedClientProviders")
+			.asInstanceOf(InstanceOfAssertFactories.LIST)
+			.contains(context.getBean("mcpRefreshTokenAuthorizedClientProvider")));
+	}
+
+	@Test
+	void customizerRefreshesTokensWithRefreshTokenProviderBean() {
+		this.contextRunner.withUserConfiguration(RefreshTokenProviderConfiguration.class)
+			.run(context -> assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class))
+				.extracting("authorizedClientManager.delegate.authorizedClientProvider.authorizedClientProviders")
+				.asInstanceOf(InstanceOfAssertFactories.LIST)
+				.contains(context.getBean(RefreshTokenOAuth2AuthorizedClientProvider.class)));
+	}
+
+	@Test
+	void backsOffWithoutAuthorizedClientService() {
+		new WebApplicationContextRunner()
+			.withConfiguration(AutoConfigurations.of(McpOAuth2ClientAutoConfiguration.class,
+					HttpClientStreamableHttpTransportAutoConfiguration.class))
+			.run(context -> assertThat(context).hasNotFailed()
+				.doesNotHaveBean(OAuth2HttpClientTransportCustomizer.class)
+				.doesNotHaveBean("preRegisteredClientCustomizer"));
+	}
 
 	@Test
 	void defaults() {
@@ -115,24 +169,35 @@ class HttpClientStreamableHttpTransportAutoConfigurationTests {
 	}
 
 	@Test
-	void preRegisteredCustomizer() {
-		this.contextRunner
-			.withPropertyValues("spring.ai.mcp.client.authorization.cimd.enabled=false",
-					"spring.ai.mcp.client.authorization.dynamic-client-registration.enabled=false",
-					"spring.security.oauth2.client.registration.test.client-id=test-client-id",
-					"spring.security.oauth2.client.registration.test.client-secret=test-client-secret",
-					"spring.security.oauth2.client.registration.test.authorization-grant-type=client_credentials",
-					"spring.security.oauth2.client.provider.test.token-uri=https://example.com/oauth2/token")
+	void preRegisteredClientCredentialsCustomizer() {
+		this.contextRunner.withPropertyValues(preRegisteredClient("client_credentials"))
 			.withUserConfiguration(CustomOAuth2AuthorizedClientManagerConfiguration.class)
-			.run(context -> {
-				var customizers = getTransportCustomizers(context);
-				assertThat(customizers).hasSize(1);
+			.run(context -> assertThat(getPreRegisteredRequestCustomizer(context))
+				.isInstanceOf(OAuth2ClientCredentialsSyncHttpRequestCustomizer.class)
+				.extracting("accessTokenResolver.authorizedClientManager")
+				.isInstanceOf(AuthorizedClientServiceOAuth2AuthorizedClientManager.class)
+				.extracting("authorizedClientService", "authorizedClientProvider.accessTokenResponseClient")
+				.containsExactly(context.getBean(OAuth2AuthorizedClientService.class),
+						context.getBean("mcpClientCredentialsTokenResponseClient")));
+	}
 
-				var transportBuilder = mock(HttpClientStreamableHttpTransport.Builder.class);
-				customizers.get(0).customize("test", transportBuilder);
-				verify(transportBuilder)
-					.addHttpRequestCustomizer(any(OAuth2AuthorizationCodeSyncHttpRequestCustomizer.class));
-			});
+	@Test
+	void preRegisteredClientCredentialsCustomizerUsesClientCredentialsProviderBean() {
+		this.contextRunner.withPropertyValues(preRegisteredClient("client_credentials"))
+			.withUserConfiguration(ClientCredentialsProviderConfiguration.class)
+			.run(context -> assertThat(getPreRegisteredRequestCustomizer(context))
+				.extracting("accessTokenResolver.authorizedClientManager.authorizedClientProvider")
+				.isSameAs(context.getBean(ClientCredentialsOAuth2AuthorizedClientProvider.class)));
+	}
+
+	@Test
+	void preRegisteredAuthorizationCodeCustomizer() {
+		this.contextRunner.withPropertyValues(preRegisteredClient("authorization_code"))
+			.withUserConfiguration(CustomOAuth2AuthorizedClientManagerConfiguration.class)
+			.run(context -> assertThat(getPreRegisteredRequestCustomizer(context))
+				.isInstanceOf(OAuth2AuthorizationCodeSyncHttpRequestCustomizer.class)
+				.extracting("accessTokenResolver.authorizedClientManager")
+				.isInstanceOf(McpOAuth2AuthorizedClientManager.class));
 	}
 
 	@Test
@@ -213,6 +278,27 @@ class HttpClientStreamableHttpTransportAutoConfigurationTests {
 			});
 	}
 
+	private static String[] preRegisteredClient(String grantType) {
+		return new String[] { "spring.ai.mcp.client.authorization.cimd.enabled=false",
+				"spring.ai.mcp.client.authorization.dynamic-client-registration.enabled=false",
+				"spring.security.oauth2.client.registration.test.client-id=test-client-id",
+				"spring.security.oauth2.client.registration.test.client-secret=test-client-secret",
+				"spring.security.oauth2.client.registration.test.authorization-grant-type=" + grantType,
+				"spring.security.oauth2.client.registration.test.redirect-uri=https://app.example.com/callback",
+				"spring.security.oauth2.client.provider.test.authorization-uri=https://example.com/oauth2/authorize",
+				"spring.security.oauth2.client.provider.test.token-uri=https://example.com/oauth2/token" };
+	}
+
+	private static McpSyncHttpClientRequestCustomizer getPreRegisteredRequestCustomizer(ApplicationContext context) {
+		var customizers = getTransportCustomizers(context);
+		assertThat(customizers).hasSize(1);
+		var transportBuilder = mock(HttpClientStreamableHttpTransport.Builder.class);
+		customizers.get(0).customize("test", transportBuilder);
+		var requestCustomizer = ArgumentCaptor.forClass(McpSyncHttpClientRequestCustomizer.class);
+		verify(transportBuilder).addHttpRequestCustomizer(requestCustomizer.capture());
+		return requestCustomizer.getValue();
+	}
+
 	private static void assertNoopCustomizer(
 			McpClientCustomizer<HttpClientStreamableHttpTransport.Builder> customizer) {
 		var transportBuilder = mock(HttpClientStreamableHttpTransport.Builder.class);
@@ -226,6 +312,26 @@ class HttpClientStreamableHttpTransportAutoConfigurationTests {
 		return Arrays.stream(context.getBeanNamesForType(TRANSPORT_CUSTOMIZER_CLASS))
 			.map(name -> (McpClientCustomizer<HttpClientStreamableHttpTransport.Builder>) context.getBean(name))
 			.toList();
+	}
+
+	@Configuration
+	static class RefreshTokenProviderConfiguration {
+
+		@Bean
+		RefreshTokenOAuth2AuthorizedClientProvider refreshTokenAuthorizedClientProvider() {
+			return new RefreshTokenOAuth2AuthorizedClientProvider();
+		}
+
+	}
+
+	@Configuration
+	static class ClientCredentialsProviderConfiguration {
+
+		@Bean
+		ClientCredentialsOAuth2AuthorizedClientProvider clientCredentialsAuthorizedClientProvider() {
+			return new ClientCredentialsOAuth2AuthorizedClientProvider();
+		}
+
 	}
 
 	@Configuration

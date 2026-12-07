@@ -21,20 +21,19 @@ import java.util.Map;
 import java.util.Set;
 
 import io.modelcontextprotocol.common.McpTransportContext;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.mockito.ArgumentCaptor;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 
-import org.springframework.mock.web.MockHttpServletRequest;
-import org.springframework.mock.web.MockHttpServletResponse;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
+import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.ClientAuthorizationException;
 import org.springframework.security.oauth2.client.ClientAuthorizationRequiredException;
+import org.springframework.security.oauth2.client.InMemoryOAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
@@ -50,7 +49,6 @@ import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -58,6 +56,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -80,9 +79,6 @@ class OAuth2AuthorizationCodeAccessTokenResolverTests {
 
 	private OAuth2AuthorizationCodeAccessTokenResolver resolver;
 
-	private final ServletRequestAttributes requestAttributes = new ServletRequestAttributes(
-			mock(HttpServletRequest.class), mock(HttpServletResponse.class));
-
 	@BeforeEach
 	void setUp() {
 		this.resolver = new OAuth2AuthorizationCodeAccessTokenResolver(this.authorizedClientManager,
@@ -103,6 +99,23 @@ class OAuth2AuthorizationCodeAccessTokenResolverTests {
 	}
 
 	@Test
+	@DisplayName("Authorizes the client for the user, without servlet request")
+	void authorizesForUser() {
+		var registration = clientRegistration().build();
+		when(clientRegistrationRepository.findByRegistrationId(REGISTRATION_ID)).thenReturn(registration);
+		when(authorizedClientManager.authorize(any(OAuth2AuthorizeRequest.class)))
+			.thenReturn(authorizedClient(registration));
+
+		resolver.resolve(contextWithAuthentication());
+
+		var captor = ArgumentCaptor.forClass(OAuth2AuthorizeRequest.class);
+		verify(authorizedClientManager).authorize(captor.capture());
+		assertThat(captor.getValue().getClientRegistrationId()).isEqualTo(REGISTRATION_ID);
+		assertThat(captor.getValue().getPrincipal()).isSameAs(AUTHENTICATION);
+		assertThat(captor.getValue().getAttributes()).isEmpty();
+	}
+
+	@Test
 	@DisplayName("Throws IllegalArgumentException when authorizedClientManager returns null")
 	void authorizedClientManagerReturnsNull() {
 		var registration = clientRegistration().build();
@@ -111,6 +124,18 @@ class OAuth2AuthorizationCodeAccessTokenResolverTests {
 
 		assertThatIllegalArgumentException().isThrownBy(() -> resolver.resolve(contextWithAuthentication()))
 			.withMessageContaining(REGISTRATION_ID);
+	}
+
+	@Test
+	@DisplayName("Rejects DefaultOAuth2AuthorizedClientManager, which requires the servlet request")
+	void rejectsDefaultManager() {
+		var defaultManager = new DefaultOAuth2AuthorizedClientManager(mock(ClientRegistrationRepository.class),
+				new HttpSessionOAuth2AuthorizedClientRepository());
+
+		assertThatIllegalArgumentException()
+			.isThrownBy(() -> new OAuth2AuthorizationCodeAccessTokenResolver(defaultManager,
+					this.clientRegistrationRepository, REGISTRATION_ID))
+			.withMessageContaining("McpOAuth2AuthorizedClientManager");
 	}
 
 	@Nested
@@ -125,42 +150,9 @@ class OAuth2AuthorizationCodeAccessTokenResolverTests {
 		}
 
 		@Test
-		@DisplayName("when context has no authentication key")
-		void contextWithRequestAttributesOnly() {
-			var context = McpTransportContext
-				.create(Map.of(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY, requestAttributes));
-
-			assertThat(resolver.resolve(context)).isNull();
-			verifyNoInteractions(authorizedClientManager);
-		}
-
-		@Test
-		@DisplayName("when context has authentication but no request attributes")
-		void contextWithAuthenticationOnly() {
-			var context = McpTransportContext
-				.create(Map.of(AuthenticationMcpTransportContextProvider.AUTHENTICATION_KEY, AUTHENTICATION));
-
-			assertThat(resolver.resolve(context)).isNull();
-			verifyNoInteractions(authorizedClientManager);
-		}
-
-		@Test
-		@DisplayName("when authentication key is not an Authentication instance")
-		void contextWithNonAuthenticationValue() {
-			var context = McpTransportContext
-				.create(Map.of(AuthenticationMcpTransportContextProvider.AUTHENTICATION_KEY, "not-an-authentication",
-						AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY, requestAttributes));
-
-			assertThat(resolver.resolve(context)).isNull();
-			verifyNoInteractions(authorizedClientManager);
-		}
-
-		@Test
-		@DisplayName("when request attributes is not a ServletRequestAttributes")
-		void contextWithNonServletRequestAttributes() {
-			var context = McpTransportContext
-				.create(Map.of(AuthenticationMcpTransportContextProvider.AUTHENTICATION_KEY, AUTHENTICATION,
-						AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY, "not-request-attrs"));
+		@DisplayName("when the client context is not an McpOAuth2ClientContext")
+		void contextWithOtherValue() {
+			var context = McpTransportContext.create(Map.of(McpOAuth2ClientContext.KEY, AUTHENTICATION));
 
 			assertThat(resolver.resolve(context)).isNull();
 			verifyNoInteractions(authorizedClientManager);
@@ -315,13 +307,13 @@ class OAuth2AuthorizationCodeAccessTokenResolverTests {
 	@DisplayName("Refresh token failure")
 	class RefreshTokenFailure {
 
-		private final MockHttpServletRequest request = new MockHttpServletRequest();
-
-		private final MockHttpServletResponse response = new MockHttpServletResponse();
-
-		private final HttpSessionOAuth2AuthorizedClientRepository authorizedClientRepository = new HttpSessionOAuth2AuthorizedClientRepository();
-
 		private final ClientRegistration registration = clientRegistration().build();
+
+		private final InMemoryClientRegistrationRepository registrations = new InMemoryClientRegistrationRepository(
+				this.registration);
+
+		private final InMemoryOAuth2AuthorizedClientService authorizedClientService = new InMemoryOAuth2AuthorizedClientService(
+				this.registrations);
 
 		@Test
 		@DisplayName("Throws ClientAuthorizationRequiredException when the refresh token is rejected with invalid_grant")
@@ -329,12 +321,12 @@ class OAuth2AuthorizationCodeAccessTokenResolverTests {
 			var resolver = resolverWithRefreshFailingWith(OAuth2ErrorCodes.INVALID_GRANT);
 
 			assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
-				.isThrownBy(() -> resolver.resolve(servletContext()))
+				.isThrownBy(() -> resolver.resolve(contextWithAuthentication()))
 				.satisfies(ex -> assertThat(ex.getClientRegistrationId()).isEqualTo(REGISTRATION_ID));
 			// Spring Security's default failure handler removes the stale client, so
 			// the next authorize() call starts a fresh authorization_code flow
-			assertThat(this.authorizedClientRepository.<OAuth2AuthorizedClient>loadAuthorizedClient(REGISTRATION_ID,
-					AUTHENTICATION, this.request))
+			assertThat(this.authorizedClientService.<OAuth2AuthorizedClient>loadAuthorizedClient(REGISTRATION_ID,
+					AUTHENTICATION.getName()))
 				.isNull();
 		}
 
@@ -344,15 +336,15 @@ class OAuth2AuthorizationCodeAccessTokenResolverTests {
 			var resolver = resolverWithRefreshFailingWith(OAuth2ErrorCodes.INVALID_CLIENT);
 
 			assertThatExceptionOfType(ClientAuthorizationException.class)
-				.isThrownBy(() -> resolver.resolve(servletContext()))
+				.isThrownBy(() -> resolver.resolve(contextWithAuthentication()))
 				.isNotInstanceOf(ClientAuthorizationRequiredException.class)
 				.satisfies(ex -> assertThat(ex.getError().getErrorCode()).isEqualTo(OAuth2ErrorCodes.INVALID_CLIENT));
 		}
 
 		/**
-		 * Real {@link DefaultOAuth2AuthorizedClientManager}, with a stored authorized
-		 * client whose access token is expired, and a token endpoint rejecting the
-		 * refresh token with the given error code.
+		 * Real {@link AuthorizedClientServiceOAuth2AuthorizedClientManager}, with a
+		 * stored authorized client whose access token is expired, and a token endpoint
+		 * rejecting the refresh token with the given error code.
 		 */
 		private OAuth2AuthorizationCodeAccessTokenResolver resolverWithRefreshFailingWith(String errorCode) {
 			var authorizedClientProvider = OAuth2AuthorizedClientProviderBuilder.builder()
@@ -361,34 +353,26 @@ class OAuth2AuthorizationCodeAccessTokenResolverTests {
 					throw new OAuth2AuthorizationException(new OAuth2Error(errorCode));
 				}))
 				.build();
-			var manager = new DefaultOAuth2AuthorizedClientManager(
-					new InMemoryClientRegistrationRepository(this.registration), this.authorizedClientRepository);
+			var manager = new AuthorizedClientServiceOAuth2AuthorizedClientManager(this.registrations,
+					this.authorizedClientService);
 			manager.setAuthorizedClientProvider(authorizedClientProvider);
 
 			var expiredAccessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, TOKEN_VALUE,
 					Instant.now().minusSeconds(600), Instant.now().minusSeconds(300));
 			var refreshToken = new OAuth2RefreshToken("test-refresh-token", Instant.now().minusSeconds(600));
-			this.authorizedClientRepository.saveAuthorizedClient(
+			this.authorizedClientService.saveAuthorizedClient(
 					new OAuth2AuthorizedClient(this.registration, "user", expiredAccessToken, refreshToken),
-					AUTHENTICATION, this.request, this.response);
+					AUTHENTICATION);
 
 			when(clientRegistrationRepository.findByRegistrationId(REGISTRATION_ID)).thenReturn(this.registration);
 			return new OAuth2AuthorizationCodeAccessTokenResolver(manager, clientRegistrationRepository,
 					REGISTRATION_ID);
 		}
 
-		private McpTransportContext servletContext() {
-			return McpTransportContext.create(Map.of(AuthenticationMcpTransportContextProvider.AUTHENTICATION_KEY,
-					AUTHENTICATION, AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY,
-					new ServletRequestAttributes(this.request, this.response)));
-		}
-
 	}
 
-	private McpTransportContext contextWithAuthentication() {
-		return McpTransportContext
-			.create(Map.of(AuthenticationMcpTransportContextProvider.AUTHENTICATION_KEY, AUTHENTICATION,
-					AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY, this.requestAttributes));
+	private static McpTransportContext contextWithAuthentication() {
+		return new McpOAuth2ClientContext(AUTHENTICATION, null).toTransportContext();
 	}
 
 	private static ClientRegistration.Builder clientRegistration() {

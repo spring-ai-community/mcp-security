@@ -40,13 +40,14 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 
 /**
  * @author Daniel Garnier-Moiroux
  */
 @Configuration
 @Import({ InMemoryMcpClientRepository.class, McpController.class, InMemoryModernMcpClientRepository.class,
-		ModernMcpController.class })
+		ModernMcpController.class, AuthorizedClientManagerConfiguration.class })
 @EnableWebSecurity
 @EnableConfigurationProperties(OAuth2ClientProperties.class)
 public class McpClientConfiguration {
@@ -60,6 +61,8 @@ public class McpClientConfiguration {
 	SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 		return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
 			.oauth2Client(Customizer.withDefaults())
+			// A user per session, MCP clients do not get tokens for anonymous users
+			.addFilterBefore(new DemoUserFilter(), AnonymousAuthenticationFilter.class)
 			.build();
 	}
 

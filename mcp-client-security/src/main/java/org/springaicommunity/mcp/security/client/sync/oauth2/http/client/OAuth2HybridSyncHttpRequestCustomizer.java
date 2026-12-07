@@ -21,25 +21,31 @@ import java.net.http.HttpRequest;
 
 import io.modelcontextprotocol.client.transport.customizer.McpSyncHttpClientRequestCustomizer;
 import io.modelcontextprotocol.common.McpTransportContext;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
+import org.springframework.util.Assert;
 
 /**
  * Adds an OAuth2 access token to outgoing MCP client requests. Uses either the
  * {@code authorization_code} or {@code client_credentials} flow to obtain an access
- * token, depending on the context.
+ * token, depending on the context: {@code authorization_code} when the transport context
+ * holds an {@link McpOAuth2ClientContext}, that is, when there is an authenticated user,
+ * and {@code client_credentials} otherwise.
  * <p>
  * This is an historical workaround to Spring AI 1.x limitations around initializing
  * clients eagerly. Not relevant in most recent use-cases. Now clients must decide which
  * grant type to use.
+ * <p>
+ * Use an authorized manager that stores tokens by principal name, such as
+ * {@link AuthorizedClientServiceOAuth2AuthorizedClientManager}. Do NOT use
+ * {@link DefaultOAuth2AuthorizedClientManager} which requires a live servlet request.
  *
  * @author Daniel Garnier-Moiroux
  * @see OAuth2AuthorizationCodeSyncHttpRequestCustomizer
@@ -62,6 +68,8 @@ public class OAuth2HybridSyncHttpRequestCustomizer implements McpSyncHttpClientR
 	public OAuth2HybridSyncHttpRequestCustomizer(OAuth2AuthorizedClientManager authorizedClientManager,
 			AuthorizedClientServiceOAuth2AuthorizedClientManager serviceAuthorizedClientManager,
 			String authorizationCodeClientRegistrationId, String clientCredentialsClientRegistrationId) {
+		Assert.isTrue(!(authorizedClientManager instanceof DefaultOAuth2AuthorizedClientManager),
+				"DefaultOAuth2AuthorizedClientManager is not supported: it requires the servlet request. Use McpOAuth2AuthorizedClientManager.");
 		this.authorizedClientManager = authorizedClientManager;
 		this.serviceAuthorizedClientManager = serviceAuthorizedClientManager;
 		this.authorizationCodeClientRegistrationId = authorizationCodeClientRegistrationId;
@@ -77,15 +85,14 @@ public class OAuth2HybridSyncHttpRequestCustomizer implements McpSyncHttpClientR
 	}
 
 	public OAuth2AccessToken getAccessToken(McpTransportContext context) {
-		var authentication = AuthenticationMcpTransportContextProvider.getAuthentication(context);
-		var requestAttributes = AuthenticationMcpTransportContextProvider.getRequestAttributes(context);
+		var clientContext = McpOAuth2ClientContext.from(context);
 
-		if (authentication == null || requestAttributes == null) {
+		if (clientContext == null) {
 			OAuth2AuthorizeRequest authorizeRequest = OAuth2AuthorizeRequest
 				.withClientRegistrationId(this.clientCredentialsClientRegistrationId)
 				.principal("mcp-client-service")
 				.build();
-			log.debug("No authentication or request context found: requesting client_credentials token");
+			log.debug("No authenticated user: requesting client_credentials token");
 			var authorizedClient = serviceAuthorizedClientManager.authorize(authorizeRequest);
 			if (authorizedClient == null) {
 				throw new IllegalArgumentException(
@@ -94,13 +101,10 @@ public class OAuth2HybridSyncHttpRequestCustomizer implements McpSyncHttpClientR
 			return authorizedClient.getAccessToken();
 		}
 
-		var builder = OAuth2AuthorizeRequest.withClientRegistrationId(this.authorizationCodeClientRegistrationId)
-			.principal(authentication)
-			.attribute(HttpServletRequest.class.getName(), requestAttributes.getRequest());
-		if (requestAttributes.getResponse() != null) {
-			builder.attribute(HttpServletResponse.class.getName(), requestAttributes.getResponse());
-		}
-		OAuth2AuthorizeRequest authorizeRequest = builder.build();
+		OAuth2AuthorizeRequest authorizeRequest = OAuth2AuthorizeRequest
+			.withClientRegistrationId(this.authorizationCodeClientRegistrationId)
+			.principal(clientContext.authentication())
+			.build();
 		log.debug("Requesting access token");
 		var authorizedClient = this.authorizedClientManager.authorize(authorizeRequest);
 		if (authorizedClient == null) {

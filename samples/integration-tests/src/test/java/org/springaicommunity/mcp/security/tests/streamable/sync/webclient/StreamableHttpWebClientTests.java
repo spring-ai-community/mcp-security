@@ -102,6 +102,15 @@ class StreamableHttpWebClientTests extends StreamableHttpAbstractTests {
 		return WebClientStreamableHttpTransport.builder(clientBuilder).jsonMapper(jsonMapper).build();
 	}
 
+	/**
+	 * WebClient transports do not register clients on HTTP 401: this is a plain
+	 * {@code authorization_code} transport.
+	 */
+	@Override
+	public McpClientTransport buildDynamicClientRegistrationTransport(String registrationId, String baseUrl) {
+		return buildAuthorizationCodeTransport();
+	}
+
 	@Configuration
 	@EnableWebMvc
 	@EnableWebSecurity

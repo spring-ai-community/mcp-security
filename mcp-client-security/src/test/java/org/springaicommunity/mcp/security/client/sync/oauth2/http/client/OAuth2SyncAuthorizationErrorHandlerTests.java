@@ -24,15 +24,14 @@ import java.util.Map;
 import io.modelcontextprotocol.client.transport.HttpRequestSnapshot;
 import io.modelcontextprotocol.common.McpTransportContext;
 import org.junit.jupiter.api.Test;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd.CimdNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientAlreadyExistsException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 
-import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.oauth2.client.ClientAuthorizationRequiredException;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -71,8 +70,7 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 		this.handler.setBaseUrl(BASE_URL);
 
 		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
-			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
-					McpTransportContext.EMPTY))
+			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), userContext()))
 			.satisfies(ex -> assertThat(ex.getClientRegistrationId()).isEqualTo(REGISTRATION_ID));
 
 		verify(this.clientManager).registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
@@ -82,8 +80,8 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 	void unauthorizedStripsTrailingSlashFromBaseUrl() throws Exception {
 		this.handler.setBaseUrl(BASE_URL + "/");
 
-		assertThatExceptionOfType(ClientAuthorizationRequiredException.class).isThrownBy(() -> this.handler
-			.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), McpTransportContext.EMPTY));
+		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
+			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), userContext()));
 
 		verify(this.clientManager).registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
 	}
@@ -113,8 +111,7 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 		doThrow(new CimdNotSupportedException("https://auth.example.com")).when(this.clientManager)
 			.registerClient(anyString(), anyString(), anyString(), anyString());
 
-		var handled = this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
-				McpTransportContext.EMPTY);
+		var handled = this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), userContext());
 
 		assertThat(handled).isFalse();
 	}
@@ -125,8 +122,7 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 		doThrow(new DcrNotSupportedException("https://auth.example.com")).when(this.clientManager)
 			.registerClient(anyString(), anyString(), anyString(), anyString());
 
-		var handled = this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
-				McpTransportContext.EMPTY);
+		var handled = this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), userContext());
 
 		assertThat(handled).isFalse();
 	}
@@ -138,15 +134,24 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 			.registerClient(anyString(), anyString(), anyString(), anyString());
 
 		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
-			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
-					McpTransportContext.EMPTY))
+			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), userContext()))
 			.satisfies(ex -> assertThat(ex.getClientRegistrationId()).isEqualTo(REGISTRATION_ID));
 	}
 
 	@Test
-	void unauthorizedWithoutBaseUrl() {
+	void unauthorizedWithoutUser() {
+		this.handler.setBaseUrl(BASE_URL);
+
 		var handled = this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
 				McpTransportContext.EMPTY);
+
+		assertThat(handled).isFalse();
+		verifyNoInteractions(this.clientManager);
+	}
+
+	@Test
+	void unauthorizedWithoutBaseUrl() {
+		var handled = this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), userContext());
 
 		assertThat(handled).isFalse();
 		verifyNoInteractions(this.clientManager);
@@ -185,14 +190,15 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 		verifyNoInteractions(this.clientManager);
 	}
 
+	private static McpTransportContext userContext() {
+		return new McpOAuth2ClientContext(new TestingAuthenticationToken("user", "password"), null)
+			.toTransportContext();
+	}
+
 	private static McpTransportContext servletRequestContext() {
-		var servletRequest = new MockHttpServletRequest("GET", "/ctx/some/path");
-		servletRequest.setScheme("https");
-		servletRequest.setServerName("servlet.example.com");
-		servletRequest.setServerPort(443);
-		servletRequest.setContextPath("/ctx");
-		return McpTransportContext.create(Map.of(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY,
-				new ServletRequestAttributes(servletRequest)));
+		return new McpOAuth2ClientContext(new TestingAuthenticationToken("user", "password"),
+				"https://servlet.example.com/ctx")
+			.toTransportContext();
 	}
 
 	private static HttpResponse.ResponseInfo response(int statusCode, String wwwAuthenticateHeader) {

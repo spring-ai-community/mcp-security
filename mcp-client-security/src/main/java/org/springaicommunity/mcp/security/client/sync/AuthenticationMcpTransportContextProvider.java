@@ -17,13 +17,12 @@
 package org.springaicommunity.mcp.security.client.sync;
 
 import java.net.http.HttpClient;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.function.Supplier;
 
 import io.modelcontextprotocol.client.transport.customizer.McpAsyncHttpClientRequestCustomizer;
 import io.modelcontextprotocol.client.transport.customizer.McpSyncHttpClientRequestCustomizer;
 import io.modelcontextprotocol.common.McpTransportContext;
+import io.modelcontextprotocol.modern.client.transport.McpHttpRequestCustomizer;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,24 +34,32 @@ import reactor.util.context.Context;
 import reactor.util.context.ContextView;
 
 import org.springframework.ai.model.tool.internal.ToolCallReactiveContextHolder;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
+import org.springframework.security.authentication.AuthenticationTrustResolver;
+import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
 import org.springframework.util.Assert;
-import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * A supplier that extracts security-related information from the "context", and make it
- * available to MCP clients when they send requests to MCP servers. It extracts request
- * attributes and the current authentication object. In Servlet application, this is
+ * A supplier that captures the current user, and the base URL of the current servlet
+ * request if any, as an {@link McpOAuth2ClientContext}, and makes it available to MCP
+ * clients when they send requests to MCP servers. In Servlet applications, this is
  * achieved with {@link SecurityContextHolder} and {@link RequestContextHolder}.
  * <p>
+ * When there is no user, or the user is anonymous ({@link AnonymousAuthenticationToken}),
+ * nothing is captured and the transport context is {@link McpTransportContext#EMPTY}.
+ * <p>
  * This can be used in conjunction with {@link McpSyncHttpClientRequestCustomizer} and
- * {@link McpAsyncHttpClientRequestCustomizer} for {@link HttpClient}-based transports,
- * and with {@link ExchangeFilterFunction} for {@link WebClient}-based transports.
+ * {@link McpAsyncHttpClientRequestCustomizer} for legacy {@link HttpClient}-based
+ * transports, {@link McpHttpRequestCustomizer} for modern transports, and
+ * {@link ExchangeFilterFunction} for {@link WebClient}-based transports.
  * <p>
  * This is usually used through a Spring AI {@code McpSyncClientCustomizer} or
  * {@code McpAsyncClientCustomizer}, like so:
@@ -81,7 +88,15 @@ import org.springframework.web.reactive.function.client.WebClient;
  *     // ...
  * </pre>
  *
+ * Even though Spring Security's {@link DefaultOAuth2AuthorizedClientManager} requires
+ * both the authentication and the request and response objects, we only capture the
+ * authentication here. This avoids leaking the request in asynchronous operations that
+ * happen after the original HTTP request has completed. This is only possible if the
+ * authorized client manager supports execution outside the servlet request environment,
+ * such as {@link AuthorizedClientServiceOAuth2AuthorizedClientManager}.
+ *
  * @author Daniel Garnier-Moiroux
+ * @see McpOAuth2ClientContext
  * @see OAuth2AuthorizationCodeSyncHttpRequestCustomizer
  * @see OAuth2HybridSyncHttpRequestCustomizer
  * @see McpOAuth2AuthorizationCodeExchangeFilterFunction
@@ -89,13 +104,11 @@ import org.springframework.web.reactive.function.client.WebClient;
  */
 public class AuthenticationMcpTransportContextProvider implements Supplier<McpTransportContext> {
 
-	public static final String AUTHENTICATION_KEY = Authentication.class.getName();
-
-	public static final String REQUEST_ATTRIBUTES_KEY = RequestAttributes.class.getName();
-
 	public static final String REACTOR_CONTEXT_KEY = "org.springaicommunity.mcp.security.client.sync.REACTOR_CONTEXT";
 
 	private static final Logger log = LoggerFactory.getLogger(AuthenticationMcpTransportContextProvider.class);
+
+	private static final AuthenticationTrustResolver trustResolver = new AuthenticationTrustResolverImpl();
 
 	private final boolean reactiveContextHolderAvailable;
 
@@ -123,28 +136,9 @@ public class AuthenticationMcpTransportContextProvider implements Supplier<McpTr
 	}
 
 	/**
-	 * The {@link Authentication} a transport context carries.
-	 * @param context the transport context
-	 * @return the authentication, or {@code null}
-	 */
-	public static @Nullable Authentication getAuthentication(McpTransportContext context) {
-		return (context.get(AUTHENTICATION_KEY) instanceof Authentication authentication) ? authentication : null;
-	}
-
-	/**
-	 * The {@link ServletRequestAttributes} a transport context carries.
-	 * @param context the transport context
-	 * @return the request attributes, or {@code null}
-	 */
-	public static @Nullable ServletRequestAttributes getRequestAttributes(McpTransportContext context) {
-		return (context.get(REQUEST_ATTRIBUTES_KEY) instanceof ServletRequestAttributes requestAttributes)
-				? requestAttributes : null;
-	}
-
-	/**
-	 * Read authentication and request data from thread-locals. If they are not available,
-	 * and a Spring AI {@code ToolCallReactiveContextHolder} is available on the
-	 * classpath, it will try to access the values there.
+	 * Read the current user and the base URL of the request from thread-locals. If they
+	 * are not available, and a Spring AI {@code ToolCallReactiveContextHolder} is
+	 * available on the classpath, it will try to access the values there.
 	 */
 	@Override
 	public McpTransportContext get() {
@@ -158,25 +152,28 @@ public class AuthenticationMcpTransportContextProvider implements Supplier<McpTr
 	}
 
 	private static McpTransportContext fromThreadLocals() {
-		var data = new HashMap<String, Object>();
-
-		var securityContext = SecurityContextHolder.getContext();
-		if (securityContext.getAuthentication() != null) {
-			data.put(AUTHENTICATION_KEY, securityContext.getAuthentication());
+		var authentication = SecurityContextHolder.getContext().getAuthentication();
+		if (authentication == null) {
+			log.debug("No authentication, creating empty McpTransportContext");
+			return McpTransportContext.EMPTY;
 		}
-
-		var requestAttributes = RequestContextHolder.getRequestAttributes();
-		if (requestAttributes != null) {
-			data.put(REQUEST_ATTRIBUTES_KEY, requestAttributes);
-		}
-
-		if (data.isEmpty()) {
-			log.debug("No thread locals available, creating empty McpTransportContext");
+		if (trustResolver.isAnonymous(authentication)) {
+			log.debug("Anonymous user, creating empty McpTransportContext");
 			return McpTransportContext.EMPTY;
 		}
 
 		log.debug("Creating McpTransportContext from thread locals");
-		return McpTransportContext.create(data);
+		return new McpOAuth2ClientContext(authentication, baseUrl()).toTransportContext();
+	}
+
+	private static @Nullable String baseUrl() {
+		if (!(RequestContextHolder.getRequestAttributes() instanceof ServletRequestAttributes requestAttributes)) {
+			return null;
+		}
+		var request = requestAttributes.getRequest();
+		return UriComponentsBuilder.fromUriString(request.getRequestURL().toString())
+			.replacePath(request.getContextPath())
+			.toUriString();
 	}
 
 	private static McpTransportContext fromToolCallReactiveContextHolder() {

@@ -18,12 +18,14 @@ package org.springaicommunity.mcp.security.sample.client;
 
 import io.modelcontextprotocol.client.McpClient;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.oauth2.McpOAuth2AuthorizedClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.webclient.McpOAuth2AuthorizationCodeExchangeFilterFunction;
 
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
+import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.web.reactive.function.client.WebClient;
 
 /**
@@ -37,8 +39,15 @@ class McpConfiguration {
 		return (name, syncSpec) -> syncSpec.transportContextProvider(new AuthenticationMcpTransportContextProvider());
 	}
 
+	/**
+	 * Stores tokens by principal name. WebClient requests do not run on the servlet
+	 * request thread, so Spring Security's default {@code OAuth2AuthorizedClientManager}
+	 * cannot be used.
+	 */
 	@Bean
-	WebClient.Builder mcpWebClientBuilder(OAuth2AuthorizedClientManager clientManager) {
+	WebClient.Builder mcpWebClientBuilder(ClientRegistrationRepository clientRegistrationRepository,
+			OAuth2AuthorizedClientService authorizedClientService) {
+		var clientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository, authorizedClientService);
 		return WebClient.builder()
 			.filter(new McpOAuth2AuthorizationCodeExchangeFilterFunction(clientManager, "authserver"));
 	}

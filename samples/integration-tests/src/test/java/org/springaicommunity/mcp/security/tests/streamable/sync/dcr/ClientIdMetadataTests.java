@@ -22,6 +22,8 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpCli
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd.CimdMcpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
+import org.springaicommunity.mcp.security.tests.AuthorizedClientManagerConfiguration;
+import org.springaicommunity.mcp.security.tests.DemoUserFilter;
 import org.springaicommunity.mcp.security.tests.InMemoryMcpClientRepository;
 import org.springaicommunity.mcp.security.tests.McpController;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
@@ -46,9 +48,8 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
-import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer.mcpClientOAuth2;
@@ -123,7 +124,7 @@ class ClientIdMetadataTests {
 			exclude = { OAuth2AuthorizationServerJwtAutoConfiguration.class, McpClientAutoConfiguration.class,
 					StreamableHttpWebFluxTransportAutoConfiguration.class, AnthropicChatAutoConfiguration.class })
 	@Import({ AuthorizationServerConfiguration.class, McpServerConfiguration.class, InMemoryMcpClientRepository.class,
-			McpController.class })
+			McpController.class, AuthorizedClientManagerConfiguration.class })
 	static class StreamableHttpConfig {
 
 		@Bean
@@ -136,6 +137,7 @@ class ClientIdMetadataTests {
 		SecurityFilterChain securityFilterChain(HttpSecurity http) {
 			return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
 				.with(mcpClientOAuth2(), mcp -> mcp.cimd(true))
+				.addFilterBefore(new DemoUserFilter(), AnonymousAuthenticationFilter.class)
 				.build();
 		}
 
@@ -150,14 +152,6 @@ class ClientIdMetadataTests {
 		@Bean
 		McpClientRegistrationRepository mcpClientRegistrationRepository() {
 			return new InMemoryMcpClientRegistrationRepository();
-		}
-
-		@Bean
-		OAuth2AuthorizedClientManager authorizedClientManager(
-				ClientRegistrationRepository mcpClientRegistrationRepository,
-				OAuth2AuthorizedClientRepository oAuth2AuthorizedClientRepository) {
-			return new DefaultOAuth2AuthorizedClientManager(mcpClientRegistrationRepository,
-					oAuth2AuthorizedClientRepository);
 		}
 
 		@Bean

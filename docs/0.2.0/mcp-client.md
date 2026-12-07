@@ -86,11 +86,15 @@ This is all you need. The auto-configuration module sets up the following beans:
   identifier
 - `McpOAuth2ClientManager`: manages Dynamic Client Registration (DCR) and scope step-up
 - `UrlValidator`, `McpMetadataDiscoveryService` and `DynamicClientRegistrationService`: infrastructure for DCR
-- `OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest>` and
+- `RefreshTokenOAuth2AuthorizedClientProvider` and
   `OAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest>`: add the MCP server's `resource=` parameter to
   refresh token and client credentials token requests.
   See [Refresh tokens and client credentials](#refresh-tokens-and-client-credentials).
 - Various `McpClientConfigurer` to update MCP transports and MCP clients so a token is added on every request
+
+MCP clients obtain tokens for authenticated users only, not for anonymous users, and only during a servlet request
+that goes through a filter chain configured with `McpClientOAuth2Configurer`. Background threads can reuse those
+tokens. See [Users and token storage](#users-and-token-storage).
 
 For a complete working example, see the
 [sample-mcp-client](https://github.com/spring-ai-community/mcp-security/tree/main/samples/legacy/sample-mcp-client) module.
@@ -142,6 +146,105 @@ For MCP clients, there are three flows available for obtaining tokens:
   `spring.ai.mcp.client.streamable-http.connections.<server-name>.url=<server-url>`), then, on application startup,
   Spring AI will try to list the tools. And startup happens without a user present. In that specific case, use a hybrid
   flow.
+
+## Users and token storage
+
+With the `authorization_code` flow, MCP clients obtain tokens for the user in the security context, when the MCP
+request is made. This applies to every protocol version, legacy (`2025-11-25` and earlier) and modern
+(`2026-07-28`), with `HttpClient` and `WebClient` transports.
+
+- `AuthenticationMcpTransportContextProvider` captures the current `Authentication` and, during a servlet request,
+  the base URL of the request, in an `McpOAuth2ClientContext` record. It does not capture the servlet request.
+- When there is no user, or the user is anonymous, nothing is captured. `authorization_code` customizers and filters
+  send the request without a token, and hybrid ones use `client_credentials`. A resulting HTTP 401 reaches the
+  caller: no client is registered, and the user is not redirected to the authorization server. Anonymous users all
+  share the same principal name, so they would share the same tokens.
+- Tokens are stored by principal name, in the `OAuth2AuthorizedClientService`, through an
+  `McpOAuth2AuthorizedClientManager`.
+
+`McpOAuth2AuthorizedClientManager` supports the `authorization_code` and `refresh_token` grants. It delegates to
+Spring Security's `AuthorizedClientServiceOAuth2AuthorizedClientManager`.
+
+With `mcp-client-security-spring-boot`, the auto-configuration creates an `McpOAuth2AuthorizedClientManager` for the
+MCP transports. It does not use your `OAuth2AuthorizedClientManager` bean.
+
+After the user authorizes, `McpClientOAuth2Configurer` stores the token with the `OAuth2AuthorizedClientRepository`
+bean. Spring Boot's auto-configuration provides an
+`AuthenticatedPrincipalOAuth2AuthorizedClientRepository` backed by the `OAuth2AuthorizedClientService`. If you define
+your own repository bean, it must store tokens in that same service. Otherwise, MCP clients do not find the token, and
+the user is redirected to the authorization server again and again.
+
+Without the Boot auto-configuration, create it yourself, and pass it to the customizers and filters:
+
+```java
+var clientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository, authorizedClientService,
+        refreshTokenProvider);
+```
+
+The `refreshTokenProvider` is a `RefreshTokenOAuth2AuthorizedClientProvider` that adds the `resource=` parameter to
+refresh token requests, see [Refresh tokens and client credentials](#refresh-tokens-and-client-credentials). It is
+optional: without it, use the two-argument constructor. Do not expose the manager as a bean: any `OAuth2AuthorizedClientManager` bean replaces the
+one Spring Security creates for the rest of the application.
+
+⚠️ Do not use Spring Security's default `OAuth2AuthorizedClientManager`, a `DefaultOAuth2AuthorizedClientManager`: it
+only works during the servlet request, and MCP transports send requests on other threads. The customizers and filters
+reject it when they are created.
+
+### Obtaining tokens requires a servlet request
+
+A user gets a new `authorization_code` token only when the MCP request is made during an HTTP servlet request that
+goes through a `SecurityFilterChain` configured with `McpClientOAuth2Configurer.mcpClientOAuth2()` (see
+[Use with `McpClientOAuth2Configurer`](#use-with-mcpclientoauth2configurer)). When there is no token, or it needs
+more scopes, or its refresh token is rejected, the MCP client throws a `ClientAuthorizationRequiredException`. The
+filter chain catches it and redirects the user's browser to the authorization server, then stores the token when the
+browser comes back.
+
+Once a principal has a token, the MCP client can reuse it outside a servlet request, for example on a background
+thread, as long as the user is in the security context when the MCP request is made (see Spring Security's
+`DelegatingSecurityContextExecutor`, or [Use with streaming chat client](#use-with-streaming-chat-client)). Expired
+access tokens are refreshed there too, with the `refresh_token` grant. But if the user must authorize again, there is
+no browser to redirect: the `ClientAuthorizationRequiredException` is thrown to the caller, and the MCP request
+fails. Have the user make one MCP request in a servlet request first, for example by listing tools on a page they
+visit.
+
+### Anonymous users (demos only)
+
+MCP clients do not obtain `authorization_code` tokens for anonymous users. For demos, where users do not log in, you
+can give each HTTP session its own user, with a filter that runs before Spring Security's
+`AnonymousAuthenticationFilter`:
+
+```java
+class DemoUserFilter extends AnonymousAuthenticationFilter {
+
+    private static final String USERNAME_ATTRIBUTE = DemoUserFilter.class.getName() + ".USERNAME";
+
+    DemoUserFilter() {
+        super(DemoUserFilter.class.getName());
+    }
+
+    // Only called when there is no authentication in the security context
+    @Override
+    protected Authentication createAuthentication(HttpServletRequest request) {
+        var session = request.getSession();
+        var username = (String) session.getAttribute(USERNAME_ATTRIBUTE);
+        if (username == null) {
+            username = "demo-user-" + UUID.randomUUID();
+            session.setAttribute(USERNAME_ATTRIBUTE, username);
+        }
+        return UsernamePasswordAuthenticationToken.authenticated(username, null,
+                AuthorityUtils.createAuthorityList("ROLE_USER"));
+    }
+
+}
+```
+
+```java
+http.addFilterBefore(new DemoUserFilter(), AnonymousAuthenticationFilter.class);
+```
+
+⚠️ This user is not anonymous: every visitor passes `authenticated()` authorization rules. Tokens stay in the
+`OAuth2AuthorizedClientService` after the session ends, and do not follow the user if they log in later. Do not use
+this in production. The [samples](https://github.com/spring-ai-community/mcp-security/tree/main/samples) use this filter.
 
 ## Dynamic Client Registration (DCR)
 
@@ -227,10 +330,13 @@ McpOAuth2ClientManager cimdClientManager(
 
 @Bean
 McpClientCustomizer<HttpClientStreamableHttpTransport.Builder> transportCustomizer(
-        OAuth2AuthorizedClientManager authorizedClientManager,
         McpClientRegistrationRepository repo,
+        OAuth2AuthorizedClientService authorizedClientService,
+        ObjectProvider<RefreshTokenOAuth2AuthorizedClientProvider> refreshTokenProvider,
         McpOAuth2ClientManager cimdClientManager) {
-    return new OAuth2HttpClientTransportCustomizer(authorizedClientManager, repo, cimdClientManager);
+    var clientManager = new McpOAuth2AuthorizedClientManager(repo, authorizedClientService,
+            refreshTokenProvider.getIfAvailable(RefreshTokenOAuth2AuthorizedClientProvider::new));
+    return new OAuth2HttpClientTransportCustomizer(clientManager, repo, cimdClientManager);
 }
 ```
 
@@ -276,6 +382,10 @@ class SecurityConfiguration {
 }
 ```
 
+This filter chain must handle the HTTP requests during which users get their tokens: it redirects them to the
+authorization server and handles the callback. See
+[Obtaining tokens requires a servlet request](#obtaining-tokens-requires-a-servlet-request).
+
 `Customizer<McpClientOAuth2Configurer>` beans are applied to every `McpClientOAuth2Configurer`, in order, before
 the customizer passed to `http.with(...)`, which can override them. `mcp-client-security-spring-boot` uses this to
 apply its properties.
@@ -292,26 +402,32 @@ token and client credentials requests. `McpClientOAuth2Configurer` only covers t
 authorization code token request. Spring Security performs the `refresh_token` and `client_credentials` grants in the
 `OAuth2AuthorizedClientManager`, which is a bean, outside of `HttpSecurity`.
 
-With `mcp-client-security-spring-boot`, the auto-configuration provides
-`OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest>` and
-`OAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest>` beans that add the `resource=` parameter, and
-the `OAuth2AuthorizedClientManager` that Spring Security creates picks them up. There is nothing to do, unless you use
-the machine-to-machine customizers (see
+With `mcp-client-security-spring-boot`, the auto-configuration provides a
+`RefreshTokenOAuth2AuthorizedClientProvider` bean and an
+`OAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest>` bean that add the `resource=` parameter, and
+the `OAuth2AuthorizedClientManager` that Spring Security creates picks them up. The `McpOAuth2AuthorizedClientManager`
+of the MCP transports (see [Users and token storage](#users-and-token-storage)) uses the refresh token provider. There
+is nothing to do, unless you use the machine-to-machine customizers (see
 [Client credentials with `AuthorizedClientServiceOAuth2AuthorizedClientManager`](#client-credentials-with-authorizedclientserviceoauth2authorizedclientmanager))
 or pre-registered clients from `application.properties` (see
-[Pre-registered clients](#pre-registered-clients)). Each bean backs off if you provide your own, or if you define the
-matching `RefreshTokenOAuth2AuthorizedClientProvider` or `ClientCredentialsOAuth2AuthorizedClientProvider` bean. In
-that case, configure the response client on your provider with `McpResourceParametersConverter`, as shown below.
+[Pre-registered clients](#pre-registered-clients)).
+
+The refresh token provider uses your `OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest>` bean if you
+define one. It backs off if you define any `OAuth2AuthorizedClientProvider` bean, and the client credentials response
+client backs off if you define your own, or a `ClientCredentialsOAuth2AuthorizedClientProvider` bean. In that case,
+configure the response client on your provider with `McpResourceParametersConverter`, as shown below. The MCP
+transports refresh tokens with your `RefreshTokenOAuth2AuthorizedClientProvider` bean, if you define one.
 
 Without Spring Boot, define the beans yourself:
 
 ```java
 @Bean
-OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest> refreshTokenResponseClient(
-        McpClientRegistrationRepository repository) {
+RefreshTokenOAuth2AuthorizedClientProvider refreshTokenProvider(McpClientRegistrationRepository repository) {
     var client = new RestClientRefreshTokenTokenResponseClient();
     client.addParametersConverter(new McpResourceParametersConverter<>(repository));
-    return client;
+    var provider = new RefreshTokenOAuth2AuthorizedClientProvider();
+    provider.setAccessTokenResponseClient(client);
+    return provider;
 }
 
 @Bean
@@ -376,6 +492,12 @@ refresh token configuration.
 
 ### Pre-registered clients
 
+With `mcp-client-security-spring-boot`, when CIMD and DCR are disabled and there is a single registration under
+`spring.security.oauth2.client.registration`, every MCP connection uses it. A `client_credentials` registration
+obtains the client's own token, shared by all users, also without a logged-in user. It uses your
+`ClientCredentialsOAuth2AuthorizedClientProvider` bean, if you define one. Other registrations obtain a token for the
+logged-in user.
+
 ⚠️ With `mcp-client-security-spring-boot`, the auto-configured `McpClientRegistrationRepository` stores the clients
 declared under `spring.security.oauth2.client.registration` without an MCP resource identifier. These clients do not
 send a `resource=` parameter in authorization requests, nor in token requests for any grant: authorization code,
@@ -397,8 +519,8 @@ McpClientRegistrationRepository mcpClientRegistrationRepository(OAuth2ClientProp
 ```
 
 Declare the bean method's return type as `McpClientRegistrationRepository`, not `ClientRegistrationRepository`: the
-auto-configuration only registers the refresh token and client credentials response clients when it finds a bean of
-that type.
+auto-configuration only registers the refresh token provider and the client credentials response client when it
+finds a bean of that type.
 
 ## Authorization response `iss` validation
 
@@ -462,10 +584,13 @@ class McpConfiguration {
 
     @Bean
     OAuth2HttpClientTransportCustomizer transportCustomizer(
-            OAuth2AuthorizedClientManager clientManager,
             ClientRegistrationRepository clientRegistrationRepository,
+            OAuth2AuthorizedClientService authorizedClientService,
+            ObjectProvider<RefreshTokenOAuth2AuthorizedClientProvider> refreshTokenProvider,
             McpOAuth2ClientManager mcpOAuth2ClientManager
     ) {
+        var clientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository,
+                authorizedClientService, refreshTokenProvider.getIfAvailable(RefreshTokenOAuth2AuthorizedClientProvider::new));
         return new OAuth2HttpClientTransportCustomizer(
                 clientManager,
                 clientRegistrationRepository,
@@ -512,9 +637,12 @@ class McpConfiguration {
 
     @Bean
     McpSyncHttpClientRequestCustomizer requestCustomizer(
-            OAuth2AuthorizedClientManager clientManager,
-            ClientRegistrationRepository clientRegistrationRepository
+            ClientRegistrationRepository clientRegistrationRepository,
+            OAuth2AuthorizedClientService authorizedClientService,
+            ObjectProvider<RefreshTokenOAuth2AuthorizedClientProvider> refreshTokenProvider
     ) {
+        var clientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository,
+                authorizedClientService, refreshTokenProvider.getIfAvailable(RefreshTokenOAuth2AuthorizedClientProvider::new));
         return new OAuth2AuthorizationCodeSyncHttpRequestCustomizer(
                 clientManager,
                 clientRegistrationRepository,
@@ -550,10 +678,13 @@ class McpConfiguration {
 
     @Bean
     OAuth2HttpClientMcpTransportCustomizer modernTransportCustomizer(
-            OAuth2AuthorizedClientManager clientManager,
             ClientRegistrationRepository clientRegistrationRepository,
+            OAuth2AuthorizedClientService authorizedClientService,
+            ObjectProvider<RefreshTokenOAuth2AuthorizedClientProvider> refreshTokenProvider,
             McpOAuth2ClientManager mcpOAuth2ClientManager
     ) {
+        var clientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository,
+                authorizedClientService, refreshTokenProvider.getIfAvailable(RefreshTokenOAuth2AuthorizedClientProvider::new));
         return new OAuth2HttpClientMcpTransportCustomizer(
                 clientManager,
                 clientRegistrationRepository,
@@ -599,7 +730,13 @@ class McpConfiguration {
     }
 
     @Bean
-    WebClient.Builder mcpWebClientBuilder(OAuth2AuthorizedClientManager clientManager) {
+    WebClient.Builder mcpWebClientBuilder(
+            ClientRegistrationRepository clientRegistrationRepository,
+            OAuth2AuthorizedClientService authorizedClientService,
+            ObjectProvider<RefreshTokenOAuth2AuthorizedClientProvider> refreshTokenProvider
+    ) {
+        var clientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository,
+                authorizedClientService, refreshTokenProvider.getIfAvailable(RefreshTokenOAuth2AuthorizedClientProvider::new));
         return WebClient.builder().filter(
                 new McpOAuth2AuthorizationCodeExchangeFilterFunction(
                         clientManager,
@@ -816,6 +953,9 @@ var chatResponse = chatClient.prompt("Prompt the LLM to _do the thing_")
 ## Known limitations
 
 - Spring WebFlux servers are not supported.
+- Users get `authorization_code` tokens only during a servlet request handled by a filter chain configured with
+  `McpClientOAuth2Configurer`. Background threads can only reuse existing tokens. See
+  [Obtaining tokens requires a servlet request](#obtaining-tokens-requires-a-servlet-request).
 - Spring AI autoconfiguration initializes the MCP client on app start.
   Most MCP servers want calls to be authenticated with a token, so you
   need to turn initialization off with `spring.ai.mcp.client.initialized=false`.
