@@ -51,9 +51,9 @@ import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2AuthorizationCodeSyncHttpRequestCustomizer;
 import org.springaicommunity.mcp.security.tests.InMemoryMcpClientRepository;
+import org.springaicommunity.mcp.security.tests.McpClientConfiguration;
 import org.springaicommunity.mcp.security.tests.McpController;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.McpServerConfiguration;
@@ -231,7 +231,7 @@ class LlmTests {
 		@Bean
 		McpClientCustomizer<McpClient.SyncSpec> syncClientCustomizer() {
 			return (name, syncSpec) -> syncSpec
-				.transportContextProvider(new AuthenticationMcpTransportContextProvider());
+				.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest());
 		}
 
 		@Bean

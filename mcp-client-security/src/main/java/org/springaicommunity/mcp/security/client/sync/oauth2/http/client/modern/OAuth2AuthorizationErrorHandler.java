@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientAlreadyExistsException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientRegistrationNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
@@ -31,8 +32,6 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAu
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.client.ClientAuthorizationRequiredException;
 import org.springframework.util.Assert;
-import org.springframework.web.context.request.ServletRequestAttributes;
-import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Handles {@code 401} and {@code 403} answers of an MCP server for a modern client,
@@ -42,8 +41,8 @@ import org.springframework.web.util.UriComponentsBuilder;
  * {@link ClientAuthorizationRequiredException}. When the client already exists, the
  * access token was rejected, for example because it expired or was revoked: it throws
  * {@link ClientAuthorizationRequiredException} so that the user authorizes the client
- * again. When the manager does not support the authorization server, or the base URL
- * cannot be resolved, it returns {@code false}.</li>
+ * again. When there is no user, the manager does not support the authorization server, or
+ * the base URL cannot be resolved, it returns {@code false}.</li>
  * <li>On a {@code 403} with {@code insufficient_scope}, it adds the scopes to the
  * registration, then throws {@link ClientAuthorizationRequiredException}. Without new
  * scopes, it returns {@code false}.</li>
@@ -67,8 +66,8 @@ import org.springframework.web.util.UriComponentsBuilder;
  * <p>
  * The server URI is the request's. The base URL of the application, used for the redirect
  * URI and the CIMD {@code client_id}, is the one set with {@link #setBaseUrl(String)}.
- * When it is not set, it comes from the servlet request in the transport context, as put
- * there by {@link AuthenticationMcpTransportContextProvider}.
+ * When it is not set, it comes from the {@link McpOAuth2ClientContext} in the transport
+ * context, as put there by {@link AuthenticationMcpTransportContextProvider}.
  *
  * @author Daniel Garnier-Moiroux
  */
@@ -125,7 +124,13 @@ public class OAuth2AuthorizationErrorHandler implements McpHttpAuthorizationErro
 
 	private boolean handleUnauthorized(String serverUrl, String wwwAuthenticateHeader, McpTransportContext context) {
 		log.debug("Handling 401 for client [{}]", this.registrationId);
-		var baseUrl = resolveBaseUrl(context);
+		var clientContext = McpOAuth2ClientContext.from(context);
+		if (clientContext == null || clientContext.authentication() == null) {
+			log.debug("No authentication found, client [{}] cannot be authorized, not handling the 401",
+					this.registrationId);
+			return false;
+		}
+		var baseUrl = resolveBaseUrl(clientContext);
 		if (baseUrl == null) {
 			log.debug("Could not determine the base URL for client [{}], not handling the 401", this.registrationId);
 			return false;
@@ -156,19 +161,15 @@ public class OAuth2AuthorizationErrorHandler implements McpHttpAuthorizationErro
 		return false;
 	}
 
-	private @Nullable String resolveBaseUrl(McpTransportContext context) {
+	private @Nullable String resolveBaseUrl(McpOAuth2ClientContext clientContext) {
 		if (this.baseUrl != null) {
 			log.debug("Using configured base URL [{}]", this.baseUrl);
 			return this.baseUrl;
 		}
-		var requestAttributes = context.get(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY);
-		if (requestAttributes instanceof ServletRequestAttributes servletRequestAttributes) {
-			var baseUrl = UriComponentsBuilder
-				.fromUriString(servletRequestAttributes.getRequest().getRequestURL().toString())
-				.replacePath(servletRequestAttributes.getRequest().getContextPath())
-				.toUriString();
-			log.debug("Resolved base URL [{}] from servlet request", baseUrl);
-			return baseUrl;
+		var requestBaseUrl = clientContext.baseUrl();
+		if (requestBaseUrl != null) {
+			log.debug("Using base URL [{}] from the servlet request", requestBaseUrl);
+			return requestBaseUrl;
 		}
 		log.debug("No base URL configured and no servlet request available");
 		return null;

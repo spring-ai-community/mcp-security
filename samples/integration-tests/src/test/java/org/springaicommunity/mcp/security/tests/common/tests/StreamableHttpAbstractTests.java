@@ -17,14 +17,14 @@ import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrMcpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationRequest;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationService;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
 import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
 import org.springaicommunity.mcp.security.tests.InMemoryMcpClientRepository;
+import org.springaicommunity.mcp.security.tests.McpClientConfiguration;
 
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpClientCommonProperties;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -154,7 +154,7 @@ public abstract class StreamableHttpAbstractTests {
 		var transport = buildAuthorizationCodeTransport();
 
 		var mcpClientBuilder = McpClient.sync(transport)
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider());
+			.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest());
 
 		try (var mcpClient = mcpClientBuilder.build()) {
 			assertThatThrownBy(mcpClient::initialize).hasMessage("Client failed to initialize by explicit API call")
@@ -210,10 +210,10 @@ public abstract class StreamableHttpAbstractTests {
 		// each transport session will be bound to a specific user (oauth2 client or
 		// end-user)
 		var authorizationCodeClient = McpClient.sync(buildHybridTransport())
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
+			.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest())
 			.build();
 		var clientCredentialsClient = McpClient.sync(buildHybridTransport())
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
+			.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest())
 			.build();
 
 		inMemoryMcpClientRepository.addClient("test-client-hybrid", authorizationCodeClient);
@@ -246,7 +246,7 @@ public abstract class StreamableHttpAbstractTests {
 		var transport = buildAuthorizationCodeTransport();
 
 		var client = McpClient.sync(transport)
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
+			.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest())
 			.build();
 		inMemoryMcpClientRepository.addClient("test-client-authcode", client);
 
@@ -289,7 +289,7 @@ public abstract class StreamableHttpAbstractTests {
 		var transport = buildTokenTransport(currentToken);
 
 		var client = McpClient.sync(transport)
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
+			.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest())
 			.build();
 
 		currentToken.set(firstToken);

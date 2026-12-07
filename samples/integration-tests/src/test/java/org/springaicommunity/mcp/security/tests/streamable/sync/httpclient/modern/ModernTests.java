@@ -55,8 +55,12 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
+import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
@@ -240,6 +244,51 @@ class ModernTests {
 	}
 
 	@Test
+	@DisplayName("With authorization_code and a signed-in user, tokens are stored by principal and used outside of servlet requests")
+	void authorizationCodeSignedInUser() throws IOException {
+		var registrationId = UUID.randomUUID().toString();
+		ensureAuthServerLogin();
+		clientAppLogin();
+		// Tokens are stored by principal name, no servlet request needed
+		var authorizedClientManager = new AuthorizedClientServiceOAuth2AuthorizedClientManager(
+				this.clientRegistrationRepository, this.authorizedClientService);
+		var transportCustomizer = new OAuth2HttpClientMcpTransportCustomizer(authorizedClientManager,
+				this.clientRegistrationRepository, this.mcpOAuth2ClientManager);
+		var transport = HttpClientMcpTransport.builder(this.mcpServerUrl);
+		transportCustomizer.customize(registrationId, transport);
+		var client = McpClient.sync(transport.build())
+			.clientInfo(McpSchema.Implementation.builder("modern-test-client", "1.0.0").build())
+			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
+			.build();
+		this.modernClientRepository.addClient("modern-signed-in", client);
+
+		var response = this.webClient.getPage(
+				"http://localhost:" + this.port + "/modern/tool/call?clientName=modern-signed-in&toolName=greeter");
+
+		assertThat(response.getWebResponse().getContentAsString())
+			.isEqualTo("Called [client: modern-signed-in, tool: greeter], got response [Hello test-user]");
+		assertThat(this.authorizedClientService.<OAuth2AuthorizedClient>loadAuthorizedClient(registrationId,
+				McpClientConfiguration.CLIENT_USER))
+			.isNotNull();
+
+		// Outside of a servlet request, for example in a background job
+		SecurityContextHolder.getContext()
+			.setAuthentication(UsernamePasswordAuthenticationToken.authenticated(McpClientConfiguration.CLIENT_USER,
+					null, AuthorityUtils.createAuthorityList("ROLE_USER")));
+		try {
+			var result = client.tool("greeter").call();
+
+			assertThat(result.content()).hasSize(1)
+				.first()
+				.isInstanceOfSatisfying(McpSchema.TextContent.class,
+						content -> assertThat(content.text()).isEqualTo("Hello test-user"));
+		}
+		finally {
+			SecurityContextHolder.clearContext();
+		}
+	}
+
+	@Test
 	@DisplayName("When the MCP server rejects the access token with HTTP 401, the user authorizes again")
 	void revokedAccessToken() throws IOException {
 		var registrationId = UUID.randomUUID().toString();
@@ -402,7 +451,7 @@ class ModernTests {
 	private static McpSyncClient buildClient(HttpClientMcpTransport.Builder transport) {
 		return McpClient.sync(transport.build())
 			.clientInfo(McpSchema.Implementation.builder("modern-test-client", "1.0.0").build())
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
+			.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest())
 			.build();
 	}
 
@@ -443,6 +492,17 @@ class ModernTests {
 		loginPage.<HtmlInput>querySelector("#password").type(password);
 		loginPage.<HtmlButton>querySelector("button").click();
 		return browser;
+	}
+
+	/**
+	 * Sign in to the MCP client application, as
+	 * {@link McpClientConfiguration#CLIENT_USER}.
+	 */
+	private void clientAppLogin() throws IOException {
+		HtmlPage loginPage = this.webClient.getPage("http://localhost:" + this.port + "/login");
+		loginPage.<HtmlInput>querySelector("#username").type(McpClientConfiguration.CLIENT_USER);
+		loginPage.<HtmlInput>querySelector("#password").type(McpClientConfiguration.CLIENT_USER_PASSWORD);
+		loginPage.<HtmlButton>querySelector("button").click();
 	}
 
 	private void ensureAuthServerLogin() throws IOException {

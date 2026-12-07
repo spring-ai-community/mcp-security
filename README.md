@@ -813,7 +813,8 @@ authorization code token request. Spring Security performs the `refresh_token` a
 With `mcp-client-security-spring-boot`, the auto-configuration provides
 `OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest>` and
 `OAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest>` beans that add the `resource=` parameter, and
-the `OAuth2AuthorizedClientManager` that Spring Security creates picks them up. There is nothing to do, unless you use
+the `OAuth2AuthorizedClientManager` that Spring Security creates, as well as the one the MCP transports use, pick them
+up. There is nothing to do, unless you use
 the machine-to-machine customizers (see
 [Client credentials with `AuthorizedClientServiceOAuth2AuthorizedClientManager`](#client-credentials-with-authorizedclientserviceoauth2authorizedclientmanager))
 or pre-registered clients from `application.properties` (see
@@ -960,6 +961,50 @@ http.with(McpClientOAuth2Configurer.mcpClientOAuth2(), mcp -> mcp.issParameterVa
 
 Only the `query` response mode is supported: the `iss` parameter is read from the query string of the redirect URI.
 
+### Token storage: signed-in users or anonymous users
+
+With `mcp-client-security-spring-boot`, legacy and modern connections store tokens by principal name by default, in
+Spring Security's `OAuth2AuthorizedClientService`, and obtain them with an
+`AuthorizedClientServiceOAuth2AuthorizedClientManager`. Tokens do not depend on the servlet request: they can be used
+from another thread, from a background job, or after the request has completed, for example by a listen stream. The
+application must sign users in: anonymous users have no principal to store tokens for, and cannot get tokens.
+
+To support anonymous users, store the tokens of all users in the HTTP session instead:
+
+```properties
+spring.ai.mcp.client.authorization.anonymous.enabled=true
+```
+
+With this property, the auto-configuration registers an `HttpSessionOAuth2AuthorizedClientRepository`, and MCP
+connections obtain tokens with a `DefaultOAuth2AuthorizedClientManager`. The `AuthenticationMcpTransportContextProvider`
+then captures the servlet request, and MCP clients only obtain tokens while it is in progress: not from background
+threads, and not after the request has completed.
+
+In both cases, the transport customizers use their own `OAuth2AuthorizedClientManager`, not the
+`OAuth2AuthorizedClientManager` bean.
+
+To call an MCP server outside of a servlet request, as a signed-in user, set the user in the `SecurityContextHolder`
+of the thread that calls the MCP client, for example with a `DelegatingSecurityContextExecutor`. Or provide the
+`McpOAuth2ClientContext` yourself:
+
+```java
+var client = McpClient.sync(transport)
+        .transportContextProvider(() -> new McpOAuth2ClientContext(authentication, null, null).toTransportContext())
+        .build();
+```
+
+Without a servlet request, the base URL of the application, used for the redirect URI and the CIMD `client_id` of
+clients registered on HTTP 401, cannot be inferred: set `spring.ai.mcp.client.authorization.base-url`.
+
+When you configure the customizers or filter functions yourself, the `OAuth2AuthorizedClientManager` you pass decides:
+
+- An `AuthorizedClientServiceOAuth2AuthorizedClientManager` stores tokens by principal name, with the
+  `OAuth2AuthorizedClientService` where the authorization code flow stores them. Use a plain
+  `AuthenticationMcpTransportContextProvider`.
+- A `DefaultOAuth2AuthorizedClientManager`, such as the `OAuth2AuthorizedClientManager` bean that Spring Security
+  creates, supports anonymous users but needs the servlet request: call
+  `transportContextProvider.setIncludeServletRequest(true)`. Without it, no token is requested.
+
 ### Use with `spring-ai-starter-mcp-client` (HttpClient-based)
 
 When using `spring-ai-starter-mcp-client`, the underlying MCP client transport is based on the JDK's
@@ -968,10 +1013,12 @@ When using `spring-ai-starter-mcp-client`, the underlying MCP client transport i
 **With auto-configuration (`mcp-client-security-spring-boot`):**
 The `OAuth2HttpClientTransportCustomizer` is auto-configured and applies OAuth2 support
 (request customization and authorization error handling) to each transport automatically. No extra beans are needed.
+Tokens are stored by principal name, see [Token storage](#token-storage-signed-in-users-or-anonymous-users).
 
 **Manual configuration:**
 You can expose an `OAuth2HttpClientTransportCustomizer` bean, which configures both the request customizer
-and the authorization error handler on each transport:
+and the authorization error handler on each transport. Use an `AuthorizedClientServiceOAuth2AuthorizedClientManager`,
+with the `OAuth2AuthorizedClientService` where the authorization code flow stores tokens:
 
 ```java
 
@@ -980,12 +1027,19 @@ class McpConfiguration {
 
     @Bean
     OAuth2HttpClientTransportCustomizer transportCustomizer(
-            OAuth2AuthorizedClientManager clientManager,
+            OAuth2AuthorizedClientService authorizedClientService,
             ClientRegistrationRepository clientRegistrationRepository,
             McpOAuth2ClientManager mcpOAuth2ClientManager
     ) {
+        var authorizedClientManager = new AuthorizedClientServiceOAuth2AuthorizedClientManager(
+                clientRegistrationRepository,
+                authorizedClientService
+        );
+        authorizedClientManager.setAuthorizedClientProvider(
+                OAuth2AuthorizedClientProviderBuilder.builder().authorizationCode().refreshToken().build()
+        );
         return new OAuth2HttpClientTransportCustomizer(
-                clientManager,
+                authorizedClientManager,
                 clientRegistrationRepository,
                 mcpOAuth2ClientManager
         );
@@ -993,6 +1047,9 @@ class McpConfiguration {
 
 }
 ```
+
+For anonymous users, use a `DefaultOAuth2AuthorizedClientManager`, see
+[Token storage](#token-storage-signed-in-users-or-anonymous-users).
 
 By default, the customizer maps each MCP connection name to an OAuth2 client registration with the same name.
 You can customize this mapping:
@@ -1013,7 +1070,9 @@ request customizers directly:
 - `OAuth2HybridSyncHttpRequestCustomizer` (both)
 
 All request customizers rely on authentication data passed through `McpTransportContext`.
-When not using the Boot auto-configuration, you need to add an `AuthenticationMcpTransportContextProvider`:
+When not using the Boot auto-configuration, you need to add an `AuthenticationMcpTransportContextProvider`. This
+example uses Spring Security's default `OAuth2AuthorizedClientManager`, a `DefaultOAuth2AuthorizedClientManager`,
+which needs the servlet request: include it with `setIncludeServletRequest(true)`.
 
 ```java
 
@@ -1022,10 +1081,9 @@ class McpConfiguration {
 
     @Bean
     McpSyncClientCustomizer syncClientCustomizer() {
-        return (name, syncSpec) ->
-                syncSpec.transportContextProvider(
-                        new AuthenticationMcpTransportContextProvider()
-                );
+        var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+        transportContextProvider.setIncludeServletRequest(true);
+        return (name, syncSpec) -> syncSpec.transportContextProvider(transportContextProvider);
     }
 
     @Bean
@@ -1057,9 +1115,15 @@ Modern connections use `HttpClientMcpTransport` instead of `HttpClientStreamable
 connections, next to the `OAuth2HttpClientTransportCustomizer` for legacy connections. An application can talk to
 legacy and modern servers at the same time.
 
+Like legacy connections, modern connections store tokens by principal name by default, see
+[Token storage](#token-storage-signed-in-users-or-anonymous-users).
+
+##### Manual configuration
+
 To configure it manually, expose an `OAuth2HttpClientMcpTransportCustomizer` bean. It takes the same constructor
-arguments as `OAuth2HttpClientTransportCustomizer`. Without the Boot auto-configuration, also set the
-`AuthenticationMcpTransportContextProvider` on modern clients:
+arguments as `OAuth2HttpClientTransportCustomizer`. Use an `AuthorizedClientServiceOAuth2AuthorizedClientManager`, with
+the `OAuth2AuthorizedClientService` where the authorization code flow stores tokens. Without the Boot
+auto-configuration, also set the `AuthenticationMcpTransportContextProvider` on modern clients:
 
 ```java
 
@@ -1068,12 +1132,19 @@ class McpConfiguration {
 
     @Bean
     OAuth2HttpClientMcpTransportCustomizer modernTransportCustomizer(
-            OAuth2AuthorizedClientManager clientManager,
+            OAuth2AuthorizedClientService authorizedClientService,
             ClientRegistrationRepository clientRegistrationRepository,
             McpOAuth2ClientManager mcpOAuth2ClientManager
     ) {
+        var authorizedClientManager = new AuthorizedClientServiceOAuth2AuthorizedClientManager(
+                clientRegistrationRepository,
+                authorizedClientService
+        );
+        authorizedClientManager.setAuthorizedClientProvider(
+                OAuth2AuthorizedClientProviderBuilder.builder().authorizationCode().refreshToken().build()
+        );
         return new OAuth2HttpClientMcpTransportCustomizer(
-                clientManager,
+                authorizedClientManager,
                 clientRegistrationRepository,
                 mcpOAuth2ClientManager
         );
@@ -1081,11 +1152,16 @@ class McpConfiguration {
 
     @Bean
     McpClientCustomizer<io.modelcontextprotocol.modern.client.McpClient.SyncBuilder> modernClientCustomizer() {
-        return (name, client) -> client.transportContextProvider(new AuthenticationMcpTransportContextProvider());
+        var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+        return (name, client) -> client.transportContextProvider(transportContextProvider);
     }
 
 }
 ```
+
+For anonymous users, use a `DefaultOAuth2AuthorizedClientManager` with an `HttpSessionOAuth2AuthorizedClientRepository`,
+register the same repository as the `OAuth2AuthorizedClientRepository` bean, and call
+`transportContextProvider.setIncludeServletRequest(true)`.
 
 ### Use with `spring-ai-starter-mcp-client-webflux`
 
@@ -1100,8 +1176,11 @@ implementations:
 - `McpOAuth2ClientCredentialsExchangeFilterFunction` (machine-to-machine)
 - `McpOAuth2HybridExchangeFilterFunction` (last resort)
 
-All these filter functions rely on authentication data passed through `McpTransportContext`.
-When not using the Boot auto-configuration, you need to add an `AuthenticationMcpTransportContextProvider`:
+All these filter functions rely on authentication data passed through `McpTransportContext`. When not using the Boot
+auto-configuration, you need to add an `AuthenticationMcpTransportContextProvider`. This example uses Spring
+Security's default `OAuth2AuthorizedClientManager`, a `DefaultOAuth2AuthorizedClientManager`, which needs the servlet
+request. With an `AuthorizedClientServiceOAuth2AuthorizedClientManager`, it does not, see
+[Token storage](#token-storage-signed-in-users-or-anonymous-users):
 
 ```java
 
@@ -1110,10 +1189,9 @@ class McpConfiguration {
 
     @Bean
     McpSyncClientCustomizer syncClientCustomizer() {
-        return (name, syncSpec) ->
-                syncSpec.transportContextProvider(
-                        new AuthenticationMcpTransportContextProvider()
-                );
+        var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+        transportContextProvider.setIncludeServletRequest(true);
+        return (name, syncSpec) -> syncSpec.transportContextProvider(transportContextProvider);
     }
 
     @Bean
@@ -1148,6 +1226,9 @@ class Example {
 
 }
 ```
+
+With anonymous users, or a `DefaultOAuth2AuthorizedClientManager`, the transports also need the servlet request: use
+`writeToReactorContext(true)`.
 
 ### Customize HTTP requests beyond MCP Security's OAuth2 support
 
@@ -1270,7 +1351,8 @@ auto-configurations ([HttpClient](https://github.com/spring-projects/spring-ai/b
 as well as
 the [client auto-configuration](https://github.com/spring-projects/spring-ai/blob/main/auto-configurations/mcp/spring-ai-autoconfigure-mcp-client-common/src/main/java/org/springframework/ai/mcp/client/common/autoconfigure/McpClientAutoConfiguration.java).
 
-All in all, it could look like so:
+All in all, it could look like so. These examples use Spring Security's default `OAuth2AuthorizedClientManager`,
+which needs the servlet request, see [Token storage](#token-storage-signed-in-users-or-anonymous-users):
 
 ```java
 // For HttpClient-based clients
@@ -1288,10 +1370,12 @@ McpSyncClient client(
 
     var clientInfo = new McpSchema.Implementation("client-name", commonProps.getVersion());
 
+    var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+    transportContextProvider.setIncludeServletRequest(true);
     return McpClient.sync(transport)
             .clientInfo(clientInfo)
             .requestTimeout(commonProps.getRequestTimeout())
-            .transportContextProvider(new AuthenticationMcpTransportContextProvider())
+            .transportContextProvider(transportContextProvider)
             .build();
 }
 
@@ -1312,10 +1396,12 @@ McpSyncClient client(
 
     var clientInfo = new McpSchema.Implementation("clientName", commonProperties.getVersion());
 
+    var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+    transportContextProvider.setIncludeServletRequest(true);
     return McpClient.sync(transport)
             .clientInfo(clientInfo)
             .requestTimeout(commonProperties.getRequestTimeout())
-            .transportContextProvider(new AuthenticationMcpTransportContextProvider())
+            .transportContextProvider(transportContextProvider)
             .build();
 }
 ```

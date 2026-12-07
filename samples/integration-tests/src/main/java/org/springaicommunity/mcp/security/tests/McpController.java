@@ -68,7 +68,8 @@ public class McpController {
 			.prompt(question)
 			.stream()
 			.content()
-			.contextWrite(AuthenticationMcpTransportContextProvider.writeToReactorContext())
+			// Legacy transports need the servlet request
+			.contextWrite(AuthenticationMcpTransportContextProvider.writeToReactorContext(true))
 			.blockLast();
 	}
 

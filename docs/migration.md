@@ -13,6 +13,7 @@
 | `spring.ai.mcp.client.authorization.dynamic-client-registration.allow-loopback-addresses` | `spring.ai.mcp.client.authorization.allow-loopback-addresses` |
 | -                                                                               | `spring.ai.mcp.client.authorization.cimd.enabled` (default `true`) |
 | -                                                                               | `spring.ai.mcp.client.authorization.base-url` (default: from the request) |
+| -                                                                               | `spring.ai.mcp.client.authorization.anonymous.enabled` (default `false`) |
 
 ### Client ID Metadata Documents (CIMD) are on by default
 
@@ -27,6 +28,23 @@ spring.ai.mcp.client.authorization.cimd.enabled=false
 ```
 
 When both CIMD and DCR are enabled, CIMD is tried first, then DCR.
+
+### Tokens are stored by principal name
+
+With `mcp-client-security-spring-boot`, MCP transports now store tokens by principal name, in the
+`OAuth2AuthorizedClientService`, and obtain them with an `AuthorizedClientServiceOAuth2AuthorizedClientManager`. In
+0.1.14, they used the `OAuth2AuthorizedClientManager` bean, which needs the servlet request. Tokens can now be used
+outside of servlet requests, for example from a background job, but anonymous users can no longer get tokens. The
+auto-configured transport customizers no longer use your `OAuth2AuthorizedClientManager` bean.
+
+If your application does not sign users in, store the tokens in the HTTP session:
+
+```properties
+spring.ai.mcp.client.authorization.anonymous.enabled=true
+```
+
+Tokens are then only obtained during a servlet request, as in 0.1.14. See
+[Token storage](../README.md#token-storage-signed-in-users-or-anonymous-users).
 
 ### Renamed classes
 
@@ -90,6 +108,31 @@ authorization server does not support that registration method.
 `DynamicClientRegistrationService#register` now throws the checked `DcrNotSupportedException` when the authorization
 server has no `registration_endpoint`, instead of `IllegalStateException`. Callers must catch or declare it.
 
+### `AuthenticationMcpTransportContextProvider` and `McpOAuth2ClientContext`
+
+`AuthenticationMcpTransportContextProvider` now stores a single `McpOAuth2ClientContext` in the `McpTransportContext`,
+under `McpOAuth2ClientContext.KEY`: the `Authentication`, the base URL of the servlet request, and the servlet request
+and response, as attributes for the `OAuth2AuthorizedClientManager`. `AUTHENTICATION_KEY` and `REQUEST_ATTRIBUTES_KEY`
+are removed. If you read them in your own customizers, use `McpOAuth2ClientContext.from(transportContext)`.
+
+By default, the provider no longer captures the servlet request, and ignores anonymous users. The Boot
+auto-configuration only captures it with `spring.ai.mcp.client.authorization.anonymous.enabled=true`. If you create
+the provider yourself, and pass Spring Security's default `OAuth2AuthorizedClientManager`, a
+`DefaultOAuth2AuthorizedClientManager`, to the request customizers or the `WebClient` exchange filter functions,
+include the servlet request:
+
+```java
+var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+transportContextProvider.setIncludeServletRequest(true);
+```
+
+Likewise, `writeToReactorContext()` no longer captures the servlet request. With a
+`DefaultOAuth2AuthorizedClientManager`, use `writeToReactorContext(true)`.
+
+Without the servlet request, the request customizers, `McpOAuth2AuthorizationCodeExchangeFilterFunction` and the
+hybrid variants do not request `authorization_code` tokens with a `DefaultOAuth2AuthorizedClientManager`. With any
+other manager, for example an `AuthorizedClientServiceOAuth2AuthorizedClientManager`, they do.
+
 ### `McpClientRegistrationRepository`
 
 Custom implementations must implement `save(ClientRegistration, String resourceId)`, which replaces an existing
@@ -131,6 +174,9 @@ The registration ID, here `my-mcp-server`, must match the one the transport cust
 Nothing to migrate. With Spring AI 2.1+, connections with
 `spring.ai.mcp.client.streamable-http.connections.<name>.protocol=MODERN` are secured automatically, through
 `OAuth2HttpClientMcpTransportCustomizer`. See the README for manual setup.
+
+Like legacy connections, modern connections store tokens by principal name, see
+[Tokens are stored by principal name](#tokens-are-stored-by-principal-name).
 
 On the server side, with `mcp-server-security-spring-boot`, WebMVC servers with
 `spring.ai.mcp.server.protocol=MODERN` bind the multi round-trip `requestState` to the authenticated user. If you

@@ -17,7 +17,6 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2AuthorizationCodeSyncHttpRequestCustomizer;
 import org.springaicommunity.mcp.security.tests.McpClientConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
@@ -82,7 +81,7 @@ class StreamableHttpToolsSecuredTests {
 		this.mcpClient = McpClient.sync(transport)
 			.clientInfo(new McpSchema.Implementation("test-client", new McpClientCommonProperties().getVersion()))
 			.requestTimeout(new McpClientCommonProperties().getRequestTimeout())
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
+			.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest())
 			.build();
 	}
 

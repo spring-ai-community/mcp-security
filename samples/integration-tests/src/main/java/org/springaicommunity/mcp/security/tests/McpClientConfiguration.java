@@ -21,11 +21,11 @@ import java.util.ArrayList;
 import io.modelcontextprotocol.client.McpClient;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrMcpOAuth2ClientManager;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrMcpOAuth2ClientManager;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationService;
 import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
 
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
@@ -39,6 +39,9 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.core.userdetails.User;
+import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
 
 /**
@@ -51,16 +54,41 @@ import org.springframework.security.web.SecurityFilterChain;
 @EnableConfigurationProperties(OAuth2ClientProperties.class)
 public class McpClientConfiguration {
 
+	public static final String CLIENT_USER = "client-user";
+
+	public static final String CLIENT_USER_PASSWORD = "client-password";
+
+	/**
+	 * For clients that use a
+	 * {@link org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager}.
+	 */
+	public static AuthenticationMcpTransportContextProvider transportContextProviderWithServletRequest() {
+		var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+		transportContextProvider.setIncludeServletRequest(true);
+		return transportContextProvider;
+	}
+
 	@Bean
 	McpClientCustomizer<McpClient.SyncSpec> syncClientCustomizer() {
-		return (name, syncSpec) -> syncSpec.transportContextProvider(new AuthenticationMcpTransportContextProvider());
+		return (name, syncSpec) -> syncSpec.transportContextProvider(transportContextProviderWithServletRequest());
 	}
 
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 		return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
 			.oauth2Client(Customizer.withDefaults())
+			// Optional: most tests use anonymous users
+			.formLogin(Customizer.withDefaults())
 			.build();
+	}
+
+	/**
+	 * The user of the MCP client application, not of the authorization server.
+	 */
+	@Bean
+	UserDetailsService userDetailsService() {
+		return new InMemoryUserDetailsManager(
+				User.withUsername(CLIENT_USER).password("{noop}" + CLIENT_USER_PASSWORD).roles("USER").build());
 	}
 
 	@Bean

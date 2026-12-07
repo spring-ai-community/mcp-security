@@ -17,13 +17,14 @@
 package org.springaicommunity.mcp.security.client.sync;
 
 import java.net.http.HttpClient;
-import java.util.HashMap;
-import java.util.Map;
+import java.util.LinkedHashMap;
 import java.util.function.Supplier;
 
 import io.modelcontextprotocol.client.transport.customizer.McpAsyncHttpClientRequestCustomizer;
 import io.modelcontextprotocol.client.transport.customizer.McpSyncHttpClientRequestCustomizer;
 import io.modelcontextprotocol.common.McpTransportContext;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -35,20 +36,25 @@ import reactor.util.context.Context;
 import reactor.util.context.ContextView;
 
 import org.springframework.ai.model.tool.internal.ToolCallReactiveContextHolder;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.authentication.AuthenticationTrustResolver;
+import org.springframework.security.authentication.AuthenticationTrustResolverImpl;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
 import org.springframework.util.Assert;
-import org.springframework.web.context.request.RequestAttributes;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
 import org.springframework.web.reactive.function.client.WebClient;
+import org.springframework.web.util.UriComponentsBuilder;
 
 /**
- * A supplier that extracts security-related information from the "context", and make it
- * available to MCP clients when they send requests to MCP servers. It extracts request
- * attributes and the current authentication object. In Servlet application, this is
- * achieved with {@link SecurityContextHolder} and {@link RequestContextHolder}.
+ * A supplier that captures the current user and the base URL of the servlet request, if
+ * any, as an {@link McpOAuth2ClientContext}, and makes it available to MCP clients when
+ * they send requests to MCP servers. In Servlet applications, this is achieved with
+ * {@link SecurityContextHolder} and {@link RequestContextHolder}.
+ * <p>
+ * By default, the servlet request is not captured. Legacy transports need the servlet
+ * request, see {@link #setIncludeServletRequest(boolean)}.
  * <p>
  * This can be used in conjunction with {@link McpSyncHttpClientRequestCustomizer} and
  * {@link McpAsyncHttpClientRequestCustomizer} for {@link HttpClient}-based transports,
@@ -82,6 +88,7 @@ import org.springframework.web.reactive.function.client.WebClient;
  * </pre>
  *
  * @author Daniel Garnier-Moiroux
+ * @see McpOAuth2ClientContext
  * @see OAuth2AuthorizationCodeSyncHttpRequestCustomizer
  * @see OAuth2HybridSyncHttpRequestCustomizer
  * @see McpOAuth2AuthorizationCodeExchangeFilterFunction
@@ -89,15 +96,15 @@ import org.springframework.web.reactive.function.client.WebClient;
  */
 public class AuthenticationMcpTransportContextProvider implements Supplier<McpTransportContext> {
 
-	public static final String AUTHENTICATION_KEY = Authentication.class.getName();
-
-	public static final String REQUEST_ATTRIBUTES_KEY = RequestAttributes.class.getName();
-
 	public static final String REACTOR_CONTEXT_KEY = "org.springaicommunity.mcp.security.client.sync.REACTOR_CONTEXT";
 
 	private static final Logger log = LoggerFactory.getLogger(AuthenticationMcpTransportContextProvider.class);
 
+	private static final AuthenticationTrustResolver trustResolver = new AuthenticationTrustResolverImpl();
+
 	private final boolean reactiveContextHolderAvailable;
+
+	private boolean includeServletRequest = false;
 
 	public AuthenticationMcpTransportContextProvider() {
 		boolean reactiveContextHolderAvailable = false;
@@ -112,6 +119,16 @@ public class AuthenticationMcpTransportContextProvider implements Supplier<McpTr
 	}
 
 	/**
+	 * Capture the servlet request and response, and keep anonymous users. Required by
+	 * {@link DefaultOAuth2AuthorizedClientManager}. The MCP client then only works during
+	 * the servlet request.
+	 * @param includeServletRequest defaults to {@code false}
+	 */
+	public void setIncludeServletRequest(boolean includeServletRequest) {
+		this.includeServletRequest = includeServletRequest;
+	}
+
+	/**
 	 * Helper function to write to thread-locals to the reactor context. Use it on your
 	 * reactive {@code ChatClient} operations, such as
 	 * {@code chatClient.prompt("...").stream().content()}.
@@ -119,26 +136,18 @@ public class AuthenticationMcpTransportContextProvider implements Supplier<McpTr
 	 * Do NOT use if Reactor is not on the classpath.
 	 */
 	public static ContextView writeToReactorContext() {
-		return Context.empty().put(REACTOR_CONTEXT_KEY, fromThreadLocals());
+		return writeToReactorContext(false);
 	}
 
 	/**
-	 * The {@link Authentication} a transport context carries.
-	 * @param context the transport context
-	 * @return the authentication, or {@code null}
+	 * Same as {@link #writeToReactorContext()}, optionally capturing the servlet request,
+	 * see {@link #setIncludeServletRequest(boolean)}.
+	 * @param includeServletRequest whether to capture the servlet request and response
 	 */
-	public static @Nullable Authentication getAuthentication(McpTransportContext context) {
-		return (context.get(AUTHENTICATION_KEY) instanceof Authentication authentication) ? authentication : null;
-	}
-
-	/**
-	 * The {@link ServletRequestAttributes} a transport context carries.
-	 * @param context the transport context
-	 * @return the request attributes, or {@code null}
-	 */
-	public static @Nullable ServletRequestAttributes getRequestAttributes(McpTransportContext context) {
-		return (context.get(REQUEST_ATTRIBUTES_KEY) instanceof ServletRequestAttributes requestAttributes)
-				? requestAttributes : null;
+	public static ContextView writeToReactorContext(boolean includeServletRequest) {
+		var clientContext = fromThreadLocals(includeServletRequest);
+		var transportContext = (clientContext != null) ? clientContext.toTransportContext() : McpTransportContext.EMPTY;
+		return Context.empty().put(REACTOR_CONTEXT_KEY, transportContext);
 	}
 
 	/**
@@ -148,47 +157,72 @@ public class AuthenticationMcpTransportContextProvider implements Supplier<McpTr
 	 */
 	@Override
 	public McpTransportContext get() {
-		var transportContext = fromThreadLocals();
+		var clientContext = fromThreadLocals(this.includeServletRequest);
 
-		if (this.reactiveContextHolderAvailable && transportContext == McpTransportContext.EMPTY) {
-			transportContext = fromToolCallReactiveContextHolder();
+		if (this.reactiveContextHolderAvailable && clientContext == null) {
+			clientContext = fromToolCallReactiveContextHolder();
 		}
 
-		return transportContext;
-	}
-
-	private static McpTransportContext fromThreadLocals() {
-		var data = new HashMap<String, Object>();
-
-		var securityContext = SecurityContextHolder.getContext();
-		if (securityContext.getAuthentication() != null) {
-			data.put(AUTHENTICATION_KEY, securityContext.getAuthentication());
-		}
-
-		var requestAttributes = RequestContextHolder.getRequestAttributes();
-		if (requestAttributes != null) {
-			data.put(REQUEST_ATTRIBUTES_KEY, requestAttributes);
-		}
-
-		if (data.isEmpty()) {
-			log.debug("No thread locals available, creating empty McpTransportContext");
+		if (clientContext == null) {
+			log.debug("No authentication or request available, creating empty McpTransportContext");
 			return McpTransportContext.EMPTY;
 		}
-
-		log.debug("Creating McpTransportContext from thread locals");
-		return McpTransportContext.create(data);
+		return clientContext.toTransportContext();
 	}
 
-	private static McpTransportContext fromToolCallReactiveContextHolder() {
+	private static @Nullable McpOAuth2ClientContext fromThreadLocals(boolean includeServletRequest) {
+		var authentication = SecurityContextHolder.getContext().getAuthentication();
+		if (!includeServletRequest) {
+			// Without the servlet request, tokens are stored by principal name
+			if (authentication == null) {
+				log.debug("No authenticated user, not creating an McpOAuth2ClientContext");
+				return null;
+			}
+			if (trustResolver.isAnonymous(authentication)) {
+				log.debug("Anonymous user, not creating an McpOAuth2ClientContext: anonymous users need the "
+						+ "servlet request, see setIncludeServletRequest(true)");
+				return null;
+			}
+		}
+		var requestAttributes = (RequestContextHolder
+			.getRequestAttributes() instanceof ServletRequestAttributes servletRequestAttributes)
+					? servletRequestAttributes : null;
+
+		if (authentication == null && requestAttributes == null) {
+			return null;
+		}
+
+		String baseUrl = null;
+		LinkedHashMap<String, Object> authorizeRequestAttributes = null;
+		if (requestAttributes != null) {
+			HttpServletRequest request = requestAttributes.getRequest();
+			baseUrl = UriComponentsBuilder.fromUriString(request.getRequestURL().toString())
+				.replacePath(request.getContextPath())
+				.toUriString();
+			if (includeServletRequest) {
+				authorizeRequestAttributes = new LinkedHashMap<>();
+				authorizeRequestAttributes.put(HttpServletRequest.class.getName(), request);
+				var response = requestAttributes.getResponse();
+				if (response != null) {
+					authorizeRequestAttributes.put(HttpServletResponse.class.getName(), response);
+				}
+			}
+		}
+
+		log.debug("Creating McpOAuth2ClientContext from thread locals");
+		return new McpOAuth2ClientContext(authentication, baseUrl, authorizeRequestAttributes);
+	}
+
+	private static @Nullable McpOAuth2ClientContext fromToolCallReactiveContextHolder() {
 		var reactorContext = ToolCallReactiveContextHolder.getContext();
 		if (reactorContext == Context.empty()) {
-			log.debug("No context in ToolCallReactiveContextHolder, creating empty McpTransportContext");
-			return McpTransportContext.EMPTY;
+			log.debug("No context in ToolCallReactiveContextHolder");
+			return null;
 		}
-		log.debug("Creating McpTransportContext from ToolCallReactiveContextHolder");
+		log.debug("Reading McpOAuth2ClientContext from ToolCallReactiveContextHolder");
 		var transportContext = reactorContext.getOrDefault(REACTOR_CONTEXT_KEY, McpTransportContext.EMPTY);
 		Assert.notNull(transportContext, "transportContext cannot be null");
-		return transportContext;
+		return McpOAuth2ClientContext.from(transportContext);
 	}
 
 }

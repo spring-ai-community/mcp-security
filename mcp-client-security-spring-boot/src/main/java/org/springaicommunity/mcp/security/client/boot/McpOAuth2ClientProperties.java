@@ -47,6 +47,8 @@ public class McpOAuth2ClientProperties {
 
 	private Cimd cimd = new Cimd();
 
+	private Anonymous anonymous = new Anonymous();
+
 	public boolean isAllowLoopbackAddresses() {
 		return allowLoopbackAddresses;
 	}
@@ -77,6 +79,14 @@ public class McpOAuth2ClientProperties {
 
 	public void setCimd(Cimd cimd) {
 		this.cimd = cimd;
+	}
+
+	public Anonymous getAnonymous() {
+		return anonymous;
+	}
+
+	public void setAnonymous(Anonymous anonymous) {
+		this.anonymous = anonymous;
 	}
 
 	/**
@@ -113,6 +123,28 @@ public class McpOAuth2ClientProperties {
 		 * bean.
 		 */
 		private boolean enabled = true;
+
+		public boolean isEnabled() {
+			return enabled;
+		}
+
+		public void setEnabled(boolean enabled) {
+			this.enabled = enabled;
+		}
+
+	}
+
+	/**
+	 * Support for anonymous users.
+	 */
+	public static class Anonymous {
+
+		/**
+		 * Whether to support anonymous users, by storing tokens in the HTTP session
+		 * instead of by principal name. MCP clients then only get tokens during a servlet
+		 * request.
+		 */
+		private boolean enabled = false;
 
 		public boolean isEnabled() {
 			return enabled;

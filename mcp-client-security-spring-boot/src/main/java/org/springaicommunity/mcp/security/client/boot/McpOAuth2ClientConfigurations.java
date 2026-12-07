@@ -51,6 +51,8 @@ import org.springframework.security.oauth2.client.endpoint.OAuth2RefreshTokenGra
 import org.springframework.security.oauth2.client.endpoint.RestClientClientCredentialsTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.RestClientRefreshTokenTokenResponseClient;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.util.StringUtils;
 
 /**
@@ -189,8 +191,9 @@ class McpOAuth2ClientConfigurations {
 
 	/**
 	 * Adds the RFC 8707 {@code resource} parameter to refresh token requests. Spring
-	 * Security's default {@link OAuth2AuthorizedClientManager} uses this
-	 * {@link OAuth2AccessTokenResponseClient} when it refreshes tokens.
+	 * Security's default {@link OAuth2AuthorizedClientManager}, and the managers of the
+	 * MCP transports, use this {@link OAuth2AccessTokenResponseClient} when they refresh
+	 * tokens.
 	 * <p>
 	 * Backs off when a {@link RefreshTokenOAuth2AuthorizedClientProvider} bean is
 	 * defined: Spring Security would otherwise override that provider's response client
@@ -242,13 +245,33 @@ class McpOAuth2ClientConfigurations {
 
 		/**
 		 * Runs first, so that a user-defined customizer can set another transport context
-		 * provider.
+		 * provider. Includes the servlet request only when anonymous users are supported:
+		 * otherwise, tokens are stored by principal name and do not need it.
 		 */
 		@Bean
 		@Order(Ordered.HIGHEST_PRECEDENCE)
-		McpClientCustomizer<McpClient.SyncSpec> mcpClientTransportContextProviderCustomizer() {
+		McpClientCustomizer<McpClient.SyncSpec> mcpClientTransportContextProviderCustomizer(
+				McpOAuth2ClientProperties properties) {
 			var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+			transportContextProvider.setIncludeServletRequest(properties.getAnonymous().isEnabled());
 			return (name, client) -> client.transportContextProvider(transportContextProvider);
+		}
+
+	}
+
+	/**
+	 * Stores the tokens of all users in the HTTP session, both for the authorization code
+	 * flow and for legacy and modern MCP transports.
+	 */
+	@Configuration(proxyBeanMethods = false)
+	@ConditionalOnProperty(prefix = McpOAuth2ClientProperties.CONFIG_PREFIX, name = "anonymous.enabled",
+			havingValue = "true")
+	static class AnonymousConfiguration {
+
+		@Bean
+		@ConditionalOnMissingBean
+		OAuth2AuthorizedClientRepository authorizedClientRepository() {
+			return new HttpSessionOAuth2AuthorizedClientRepository();
 		}
 
 	}

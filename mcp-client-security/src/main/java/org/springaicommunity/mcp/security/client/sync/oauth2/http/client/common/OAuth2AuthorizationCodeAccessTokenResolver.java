@@ -21,12 +21,11 @@ import java.util.Collections;
 
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.modern.client.transport.McpHttpAuthorizationErrorHandler;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.OfflineAccess;
 
 import org.springframework.security.oauth2.client.ClientAuthorizationException;
@@ -47,14 +46,12 @@ import org.springframework.util.Assert;
  * grant, from an {@link McpTransportContext}.
  * <p>
  * Internal class used by both the legacy and the modern transport. It reads the
- * {@link org.springframework.security.core.Authentication} and the servlet request from
- * the transport context, see {@link AuthenticationMcpTransportContextProvider}, and
- * passes the servlet request and response to the {@link OAuth2AuthorizedClientManager}.
+ * {@link McpOAuth2ClientContext} from the transport context, see
+ * {@link AuthenticationMcpTransportContextProvider}, and authorizes its user with the
+ * {@link OAuth2AuthorizedClientManager}.
  * <p>
- * Tokens cannot be resolved outside the context of an HTTP Servlet Request, because this
- * customizer supports {@link DefaultOAuth2AuthorizedClientManager} which supports
- * anonymous users. Anonymous users get their tokens stored in the session. Returns null
- * and the request proceeds without an authorization header.
+ * A {@link DefaultOAuth2AuthorizedClientManager} needs the servlet request: without it,
+ * this returns {@code null} and the request proceeds without an authorization header.
  * <p>
  * When the client registration doesn't exist yet (dynamic registration, CIMD), it returns
  * {@code null}, so that the request is sent without a token. The MCP server responds with
@@ -100,10 +97,17 @@ public final class OAuth2AuthorizationCodeAccessTokenResolver {
 	 * manager does not support authorizing the client
 	 */
 	public @Nullable OAuth2AccessToken resolve(McpTransportContext context) {
-		var authentication = AuthenticationMcpTransportContextProvider.getAuthentication(context);
-		var requestAttributes = AuthenticationMcpTransportContextProvider.getRequestAttributes(context);
-		if (authentication == null || requestAttributes == null) {
-			log.debug("No authentication or request context found: not requesting token");
+		var clientContext = McpOAuth2ClientContext.from(context);
+		var authentication = (clientContext != null) ? clientContext.authentication() : null;
+		if (clientContext == null || authentication == null) {
+			log.debug("No authentication found: not requesting token");
+			return null;
+		}
+		var authorizeRequestAttributes = clientContext.authorizeRequestAttributes();
+		if (authorizeRequestAttributes == null
+				&& this.authorizedClientManager instanceof DefaultOAuth2AuthorizedClientManager) {
+			log.debug("No servlet request found, required by {}: not requesting token",
+					DefaultOAuth2AuthorizedClientManager.class.getSimpleName());
 			return null;
 		}
 
@@ -119,10 +123,9 @@ public final class OAuth2AuthorizationCodeAccessTokenResolver {
 		}
 
 		var authorizeRequestBuilder = OAuth2AuthorizeRequest.withClientRegistrationId(this.clientRegistrationId)
-			.principal(authentication)
-			.attribute(HttpServletRequest.class.getName(), requestAttributes.getRequest());
-		if (requestAttributes.getResponse() != null) {
-			authorizeRequestBuilder.attribute(HttpServletResponse.class.getName(), requestAttributes.getResponse());
+			.principal(authentication);
+		if (authorizeRequestAttributes != null) {
+			authorizeRequestBuilder.attributes(attributes -> attributes.putAll(authorizeRequestAttributes));
 		}
 
 		log.debug("Requesting access token for client [{}]", this.clientRegistrationId);

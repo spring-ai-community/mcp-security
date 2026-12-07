@@ -28,6 +28,7 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAu
 
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpClientCommonProperties;
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
@@ -39,8 +40,11 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
+import org.springframework.security.oauth2.client.endpoint.OAuth2RefreshTokenGrantRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.util.StringUtils;
 
 /**
@@ -64,6 +68,10 @@ import org.springframework.util.StringUtils;
  * {@link OAuth2AuthorizationCodeRequestCustomizer} uses that registration for all OAuth2
  * enabled calls. In case there are multiple registrations, then no customizer is
  * registered, and users should register their own customizer manually.
+ * <p>
+ * Tokens are stored by principal name, in the {@link OAuth2AuthorizedClientService}. With
+ * {@code spring.ai.mcp.client.authorization.anonymous.enabled=true}, they are stored in
+ * the HTTP session instead.
  * <p>
  * In a servlet web application, a {@code McpClientCustomizer<McpClient.SyncBuilder>} sets
  * an {@link AuthenticationMcpTransportContextProvider} on all modern sync clients.
@@ -95,10 +103,14 @@ class HttpClientMcpTransportAutoConfiguration {
 	@ConditionalOnBean({ ClientRegistrationRepository.class, McpOAuth2ClientManager.class })
 	@Conditional(ClientRegistrationEnabledCondition.class)
 	OAuth2HttpClientMcpTransportCustomizer oauth2HttpClientMcpTransportCustomizer(
-			OAuth2AuthorizedClientManager authorizedClientManager,
 			ClientRegistrationRepository clientRegistrationRepository, McpOAuth2ClientManager mcpOAuth2ClientManager,
-			McpOAuth2ClientProperties properties) {
+			McpOAuth2ClientProperties properties, ObjectProvider<OAuth2AuthorizedClientService> authorizedClientService,
+			ObjectProvider<OAuth2AuthorizedClientRepository> authorizedClientRepository,
+			ObjectProvider<OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest>> refreshTokenResponseClient) {
 		log.debug("Configuring OAuth2 modern transport customizer with client registration support");
+		var authorizedClientManager = McpOAuth2AuthorizedClientManagers.authorizationCode(properties,
+				clientRegistrationRepository, authorizedClientService, authorizedClientRepository,
+				refreshTokenResponseClient);
 		var customizer = new OAuth2HttpClientMcpTransportCustomizer(authorizedClientManager,
 				clientRegistrationRepository, mcpOAuth2ClientManager);
 		if (StringUtils.hasText(properties.getBaseUrl())) {
@@ -118,12 +130,17 @@ class HttpClientMcpTransportAutoConfiguration {
 	@ConditionalOnBean({ ClientRegistrationRepository.class })
 	McpClientCustomizer<HttpClientMcpTransport.Builder> preRegisteredClientMcpTransportCustomizer(
 			ClientRegistrationRepository clientRegistrationRepository,
-			OAuth2ClientProperties clientRegistrationProperties,
-			OAuth2AuthorizedClientManager oAuth2AuthorizedClientManager) {
+			OAuth2ClientProperties clientRegistrationProperties, McpOAuth2ClientProperties properties,
+			ObjectProvider<OAuth2AuthorizedClientService> authorizedClientService,
+			ObjectProvider<OAuth2AuthorizedClientRepository> authorizedClientRepository,
+			ObjectProvider<OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest>> refreshTokenResponseClient) {
 
 		var registrationIds = clientRegistrationProperties.getRegistration().keySet();
 		if (registrationIds.size() == 1) {
 			var registrationId = registrationIds.iterator().next();
+			var oAuth2AuthorizedClientManager = McpOAuth2AuthorizedClientManagers.authorizationCode(properties,
+					clientRegistrationRepository, authorizedClientService, authorizedClientRepository,
+					refreshTokenResponseClient);
 			log.debug("Configuring pre-registered OAuth2 modern transport customizer with single registration '{}'",
 					registrationId);
 			return (name, transport) -> {
@@ -148,7 +165,7 @@ class HttpClientMcpTransportAutoConfiguration {
 	/**
 	 * Sets an {@link AuthenticationMcpTransportContextProvider} on modern sync clients,
 	 * so that the request customizer and the authorization error handler see the current
-	 * user and servlet request. Counterpart of the legacy
+	 * user and the base URL of the servlet request. Counterpart of the legacy
 	 * {@code mcpClientTransportContextProviderCustomizer} in
 	 * {@link McpOAuth2ClientAutoConfiguration}.
 	 * <p>
@@ -158,9 +175,11 @@ class HttpClientMcpTransportAutoConfiguration {
 	@Bean
 	@Order(Ordered.HIGHEST_PRECEDENCE)
 	@ConditionalOnWebApplication(type = ConditionalOnWebApplication.Type.SERVLET)
-	McpClientCustomizer<McpClient.SyncBuilder> mcpClientModernTransportContextProviderCustomizer() {
+	McpClientCustomizer<McpClient.SyncBuilder> mcpClientModernTransportContextProviderCustomizer(
+			McpOAuth2ClientProperties properties) {
 		// Modern clients can be created for each request: create the provider once
 		var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+		transportContextProvider.setIncludeServletRequest(properties.getAnonymous().isEnabled());
 		return (name, client) -> client.transportContextProvider(transportContextProvider);
 	}
 

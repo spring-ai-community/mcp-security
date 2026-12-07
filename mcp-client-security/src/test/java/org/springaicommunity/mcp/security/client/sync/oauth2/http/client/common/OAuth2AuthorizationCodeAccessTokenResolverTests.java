@@ -27,7 +27,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.mockito.ArgumentCaptor;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -50,7 +51,6 @@ import org.springframework.security.oauth2.core.OAuth2AuthorizationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.OAuth2ErrorCodes;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -58,6 +58,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
@@ -79,9 +80,6 @@ class OAuth2AuthorizationCodeAccessTokenResolverTests {
 	private final ClientRegistrationRepository clientRegistrationRepository = mock(ClientRegistrationRepository.class);
 
 	private OAuth2AuthorizationCodeAccessTokenResolver resolver;
-
-	private final ServletRequestAttributes requestAttributes = new ServletRequestAttributes(
-			mock(HttpServletRequest.class), mock(HttpServletResponse.class));
 
 	@BeforeEach
 	void setUp() {
@@ -125,45 +123,76 @@ class OAuth2AuthorizationCodeAccessTokenResolverTests {
 		}
 
 		@Test
-		@DisplayName("when context has no authentication key")
-		void contextWithRequestAttributesOnly() {
-			var context = McpTransportContext
-				.create(Map.of(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY, requestAttributes));
+		@DisplayName("when context has no authentication")
+		void contextWithoutAuthentication() {
+			var context = new McpOAuth2ClientContext(null, "https://app.example.com", servletRequestAttributes())
+				.toTransportContext();
 
 			assertThat(resolver.resolve(context)).isNull();
 			verifyNoInteractions(authorizedClientManager);
 		}
 
 		@Test
-		@DisplayName("when context has authentication but no request attributes")
-		void contextWithAuthenticationOnly() {
-			var context = McpTransportContext
-				.create(Map.of(AuthenticationMcpTransportContextProvider.AUTHENTICATION_KEY, AUTHENTICATION));
+		@DisplayName("when the context key does not hold an McpOAuth2ClientContext")
+		void contextWithOtherValue() {
+			var context = McpTransportContext.create(Map.of(McpOAuth2ClientContext.KEY, AUTHENTICATION));
 
 			assertThat(resolver.resolve(context)).isNull();
 			verifyNoInteractions(authorizedClientManager);
 		}
 
 		@Test
-		@DisplayName("when authentication key is not an Authentication instance")
-		void contextWithNonAuthenticationValue() {
-			var context = McpTransportContext
-				.create(Map.of(AuthenticationMcpTransportContextProvider.AUTHENTICATION_KEY, "not-an-authentication",
-						AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY, requestAttributes));
+		@DisplayName("when the manager is a DefaultOAuth2AuthorizedClientManager and there is no servlet request")
+		void defaultManagerWithoutServletRequest() {
+			var defaultManager = mock(DefaultOAuth2AuthorizedClientManager.class);
+			var resolver = new OAuth2AuthorizationCodeAccessTokenResolver(defaultManager, clientRegistrationRepository,
+					REGISTRATION_ID);
 
-			assertThat(resolver.resolve(context)).isNull();
-			verifyNoInteractions(authorizedClientManager);
+			assertThat(resolver.resolve(contextWithAuthentication())).isNull();
+			verifyNoInteractions(defaultManager, clientRegistrationRepository);
+		}
+
+	}
+
+	@Nested
+	@DisplayName("Authorize request")
+	class AuthorizeRequest {
+
+		private final ClientRegistration registration = clientRegistration().build();
+
+		@BeforeEach
+		void setUp() {
+			when(clientRegistrationRepository.findByRegistrationId(REGISTRATION_ID)).thenReturn(this.registration);
+			when(authorizedClientManager.authorize(any(OAuth2AuthorizeRequest.class)))
+				.thenReturn(authorizedClient(this.registration));
 		}
 
 		@Test
-		@DisplayName("when request attributes is not a ServletRequestAttributes")
-		void contextWithNonServletRequestAttributes() {
-			var context = McpTransportContext
-				.create(Map.of(AuthenticationMcpTransportContextProvider.AUTHENTICATION_KEY, AUTHENTICATION,
-						AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY, "not-request-attrs"));
+		@DisplayName("has the principal and no attributes when the context has no servlet request")
+		void principalOnly() {
+			resolver.resolve(contextWithAuthentication());
 
-			assertThat(resolver.resolve(context)).isNull();
-			verifyNoInteractions(authorizedClientManager);
+			var authorizeRequest = captureAuthorizeRequest();
+			assertThat(authorizeRequest.getClientRegistrationId()).isEqualTo(REGISTRATION_ID);
+			assertThat(authorizeRequest.getPrincipal()).isSameAs(AUTHENTICATION);
+			assertThat(authorizeRequest.getAttributes()).isEmpty();
+		}
+
+		@Test
+		@DisplayName("has the authorize request attributes of the context")
+		void withAttributes() {
+			var attributes = servletRequestAttributes();
+			resolver.resolve(new McpOAuth2ClientContext(AUTHENTICATION, null, attributes).toTransportContext());
+
+			var authorizeRequest = captureAuthorizeRequest();
+			assertThat(authorizeRequest.getPrincipal()).isSameAs(AUTHENTICATION);
+			assertThat(authorizeRequest.getAttributes()).containsExactlyInAnyOrderEntriesOf(attributes);
+		}
+
+		private OAuth2AuthorizeRequest captureAuthorizeRequest() {
+			var captor = ArgumentCaptor.forClass(OAuth2AuthorizeRequest.class);
+			verify(authorizedClientManager).authorize(captor.capture());
+			return captor.getValue();
 		}
 
 	}
@@ -378,17 +407,20 @@ class OAuth2AuthorizationCodeAccessTokenResolverTests {
 		}
 
 		private McpTransportContext servletContext() {
-			return McpTransportContext.create(Map.of(AuthenticationMcpTransportContextProvider.AUTHENTICATION_KEY,
-					AUTHENTICATION, AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY,
-					new ServletRequestAttributes(this.request, this.response)));
+			return new McpOAuth2ClientContext(AUTHENTICATION, null, Map.of(HttpServletRequest.class.getName(),
+					this.request, HttpServletResponse.class.getName(), this.response))
+				.toTransportContext();
 		}
 
 	}
 
-	private McpTransportContext contextWithAuthentication() {
-		return McpTransportContext
-			.create(Map.of(AuthenticationMcpTransportContextProvider.AUTHENTICATION_KEY, AUTHENTICATION,
-					AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY, this.requestAttributes));
+	private static McpTransportContext contextWithAuthentication() {
+		return new McpOAuth2ClientContext(AUTHENTICATION, null, null).toTransportContext();
+	}
+
+	private static Map<String, Object> servletRequestAttributes() {
+		return Map.of(HttpServletRequest.class.getName(), mock(HttpServletRequest.class),
+				HttpServletResponse.class.getName(), mock(HttpServletResponse.class));
 	}
 
 	private static ClientRegistration.Builder clientRegistration() {

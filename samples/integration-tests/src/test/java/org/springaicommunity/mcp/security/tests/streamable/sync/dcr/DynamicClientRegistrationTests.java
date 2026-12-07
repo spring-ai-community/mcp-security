@@ -26,19 +26,19 @@ import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HttpClientTransportCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientAlreadyExistsException;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrMcpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationRequest;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationService;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
 import org.springaicommunity.mcp.security.tests.InMemoryMcpClientRepository;
+import org.springaicommunity.mcp.security.tests.McpClientConfiguration;
 import org.springaicommunity.mcp.security.tests.McpController;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.McpServerConfiguration;
@@ -127,7 +127,7 @@ class DynamicClientRegistrationTests {
 		var transport = builder.build();
 
 		var client = McpClient.sync(transport)
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
+			.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest())
 			.build();
 		inMemoryMcpClientRepository.addClient("test-client-authcode", client);
 
@@ -162,7 +162,7 @@ class DynamicClientRegistrationTests {
 		var transport = builder.build();
 
 		var client = McpClient.sync(transport)
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
+			.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest())
 			.build();
 		inMemoryMcpClientRepository.addClient("test-client-authcode", client);
 
@@ -220,7 +220,7 @@ class DynamicClientRegistrationTests {
 			.jsonMapper(new JacksonMcpJsonMapper(new JsonMapper()));
 		transportCustomizer.customize(registrationId, builder);
 		try (var client = McpClient.sync(builder.build())
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
+			.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest())
 			.build()) {
 			inMemoryMcpClientRepository.addClient(clientName, client);
 			var toolUrl = "http://localhost:" + port + "/tool/call?clientName=" + clientName + "&toolName=greeter";
@@ -258,7 +258,7 @@ class DynamicClientRegistrationTests {
 		@Bean
 		McpClientCustomizer<McpClient.SyncSpec> syncClientCustomizer() {
 			return (name, syncSpec) -> syncSpec
-				.transportContextProvider(new AuthenticationMcpTransportContextProvider());
+				.transportContextProvider(McpClientConfiguration.transportContextProviderWithServletRequest());
 		}
 
 		@Bean

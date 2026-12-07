@@ -21,15 +21,15 @@ import java.net.http.HttpRequest;
 
 import io.modelcontextprotocol.client.transport.customizer.McpSyncHttpClientRequestCustomizer;
 import io.modelcontextprotocol.common.McpTransportContext;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 
 /**
@@ -40,6 +40,10 @@ import org.springframework.security.oauth2.core.OAuth2AccessToken;
  * This is an historical workaround to Spring AI 1.x limitations around initializing
  * clients eagerly. Not relevant in most recent use-cases. Now clients must decide which
  * grant type to use.
+ * <p>
+ * With a {@link DefaultOAuth2AuthorizedClientManager}, the {@code authorization_code}
+ * flow also requires the servlet request, see
+ * {@link AuthenticationMcpTransportContextProvider#setIncludeServletRequest(boolean)}.
  *
  * @author Daniel Garnier-Moiroux
  * @see OAuth2AuthorizationCodeSyncHttpRequestCustomizer
@@ -77,10 +81,12 @@ public class OAuth2HybridSyncHttpRequestCustomizer implements McpSyncHttpClientR
 	}
 
 	public OAuth2AccessToken getAccessToken(McpTransportContext context) {
-		var authentication = AuthenticationMcpTransportContextProvider.getAuthentication(context);
-		var requestAttributes = AuthenticationMcpTransportContextProvider.getRequestAttributes(context);
+		var clientContext = McpOAuth2ClientContext.from(context);
+		var authentication = (clientContext != null) ? clientContext.authentication() : null;
+		var authorizeRequestAttributes = (clientContext != null) ? clientContext.authorizeRequestAttributes() : null;
 
-		if (authentication == null || requestAttributes == null) {
+		var requiresServletRequest = this.authorizedClientManager instanceof DefaultOAuth2AuthorizedClientManager;
+		if (authentication == null || (authorizeRequestAttributes == null && requiresServletRequest)) {
 			OAuth2AuthorizeRequest authorizeRequest = OAuth2AuthorizeRequest
 				.withClientRegistrationId(this.clientCredentialsClientRegistrationId)
 				.principal("mcp-client-service")
@@ -94,13 +100,13 @@ public class OAuth2HybridSyncHttpRequestCustomizer implements McpSyncHttpClientR
 			return authorizedClient.getAccessToken();
 		}
 
-		var builder = OAuth2AuthorizeRequest.withClientRegistrationId(this.authorizationCodeClientRegistrationId)
-			.principal(authentication)
-			.attribute(HttpServletRequest.class.getName(), requestAttributes.getRequest());
-		if (requestAttributes.getResponse() != null) {
-			builder.attribute(HttpServletResponse.class.getName(), requestAttributes.getResponse());
+		var authorizeRequestBuilder = OAuth2AuthorizeRequest
+			.withClientRegistrationId(this.authorizationCodeClientRegistrationId)
+			.principal(authentication);
+		if (authorizeRequestAttributes != null) {
+			authorizeRequestBuilder.attributes(attributes -> attributes.putAll(authorizeRequestAttributes));
 		}
-		OAuth2AuthorizeRequest authorizeRequest = builder.build();
+		OAuth2AuthorizeRequest authorizeRequest = authorizeRequestBuilder.build();
 		log.debug("Requesting access token");
 		var authorizedClient = this.authorizedClientManager.authorize(authorizeRequest);
 		if (authorizedClient == null) {

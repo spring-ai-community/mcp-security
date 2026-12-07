@@ -34,7 +34,10 @@ class McpConfiguration {
 
 	@Bean
 	McpClientCustomizer<McpClient.SyncSpec> syncClientCustomizer() {
-		return (name, syncSpec) -> syncSpec.transportContextProvider(new AuthenticationMcpTransportContextProvider());
+		// The WebClient filter gets tokens through the servlet request
+		var transportContextProvider = new AuthenticationMcpTransportContextProvider();
+		transportContextProvider.setIncludeServletRequest(true);
+		return (name, syncSpec) -> syncSpec.transportContextProvider(transportContextProvider);
 	}
 
 	@Bean

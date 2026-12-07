@@ -26,14 +26,20 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2H
 
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.ApplicationContext;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.ResolvableType;
+import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -53,7 +59,7 @@ class HttpClientStreamableHttpTransportAutoConfigurationTests {
 
 	private final WebApplicationContextRunner contextRunner = new WebApplicationContextRunner()
 		.withConfiguration(AutoConfigurations.of(McpOAuth2ClientAutoConfiguration.class,
-				HttpClientStreamableHttpTransportAutoConfiguration.class));
+				OAuth2ClientAutoConfiguration.class, HttpClientStreamableHttpTransportAutoConfiguration.class));
 
 	@Test
 	void defaults() {
@@ -62,6 +68,37 @@ class HttpClientStreamableHttpTransportAutoConfigurationTests {
 				assertThat(context).hasSingleBean(OAuth2HttpClientTransportCustomizer.class);
 				assertThat(context).doesNotHaveBean("preRegisteredClientCustomizer");
 				assertThat(getTransportCustomizers(context)).hasSize(1);
+			});
+	}
+
+	@Test
+	void customizerStoresTokensByPrincipal() {
+		this.contextRunner.run(context -> assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class))
+			.extracting("authorizedClientManager")
+			.isInstanceOf(AuthorizedClientServiceOAuth2AuthorizedClientManager.class)
+			.extracting("authorizedClientService")
+			.isSameAs(context.getBean(OAuth2AuthorizedClientService.class)));
+	}
+
+	@Test
+	void customizerDoesNotUseOAuth2AuthorizedClientManagerBean() {
+		this.contextRunner.withUserConfiguration(CustomOAuth2AuthorizedClientManagerConfiguration.class)
+			.run(context -> assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class))
+				.extracting("authorizedClientManager")
+				.isNotSameAs(context.getBean(OAuth2AuthorizedClientManager.class)));
+	}
+
+	@Test
+	void customizerStoresTokensInSessionWhenAnonymousEnabled() {
+		this.contextRunner.withPropertyValues("spring.ai.mcp.client.authorization.anonymous.enabled=true")
+			.run(context -> {
+				assertThat(context.getBean(OAuth2AuthorizedClientRepository.class))
+					.isInstanceOf(HttpSessionOAuth2AuthorizedClientRepository.class);
+				assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class))
+					.extracting("authorizedClientManager")
+					.isInstanceOf(DefaultOAuth2AuthorizedClientManager.class)
+					.extracting("authorizedClientRepository")
+					.isSameAs(context.getBean(OAuth2AuthorizedClientRepository.class));
 			});
 	}
 

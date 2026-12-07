@@ -23,7 +23,7 @@ import io.modelcontextprotocol.common.McpTransportContext;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientAlreadyExistsException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientRegistrationNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
@@ -31,8 +31,6 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAu
 import org.springframework.http.HttpStatus;
 import org.springframework.security.oauth2.client.ClientAuthorizationRequiredException;
 import org.springframework.util.Assert;
-import org.springframework.web.context.request.ServletRequestAttributes;
-import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * A {@link McpHttpClientTransportAuthorizationErrorHandler.Sync} synchronous
@@ -114,7 +112,13 @@ public class OAuth2SyncAuthorizationErrorHandler implements McpHttpClientTranspo
 
 	private void handleUnauthorized(String mcpServerUrl, String wwwAuthenticateHeader, McpTransportContext context) {
 		log.debug("Handling 401 Unauthorized for client [{}]", this.registrationId);
-		var baseUrl = resolveBaseUrl(context);
+		var clientContext = McpOAuth2ClientContext.from(context);
+		if (clientContext == null || clientContext.authentication() == null) {
+			log.debug("No authentication found, client [{}] cannot be authorized, not handling the 401",
+					this.registrationId);
+			return;
+		}
+		var baseUrl = resolveBaseUrl(clientContext);
 		if (baseUrl == null) {
 			log.debug("Could not determine base URL for request");
 			return;
@@ -147,19 +151,15 @@ public class OAuth2SyncAuthorizationErrorHandler implements McpHttpClientTranspo
 		}
 	}
 
-	private @Nullable String resolveBaseUrl(McpTransportContext context) {
+	private @Nullable String resolveBaseUrl(McpOAuth2ClientContext clientContext) {
 		if (this.baseUrl != null) {
 			log.debug("Using configured base URL [{}]", this.baseUrl);
 			return this.baseUrl;
 		}
-		var requestAttributes = context.get(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY);
-		if (requestAttributes instanceof ServletRequestAttributes servletRequestAttributes) {
-			var baseUrl = UriComponentsBuilder
-				.fromUriString(servletRequestAttributes.getRequest().getRequestURL().toString())
-				.replacePath(servletRequestAttributes.getRequest().getContextPath())
-				.toUriString();
-			log.debug("Resolved base URL [{}] from servlet request", baseUrl);
-			return baseUrl;
+		var requestBaseUrl = clientContext.baseUrl();
+		if (requestBaseUrl != null) {
+			log.debug("Using base URL [{}] from the servlet request", requestBaseUrl);
+			return requestBaseUrl;
 		}
 		log.debug("No base URL configured and no servlet request available");
 		return null;

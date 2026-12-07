@@ -22,11 +22,14 @@ import io.modelcontextprotocol.modern.client.transport.McpHttpRequestCustomizer;
 import io.modelcontextprotocol.modern.client.transport.McpHttpRequestHeaders;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.common.OAuth2AuthorizationCodeAccessTokenResolver;
 
 import org.springframework.http.HttpHeaders;
+import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
 
 /**
  * An {@link McpHttpRequestCustomizer.Sync} that adds an OAuth2 access token to outgoing
@@ -36,6 +39,11 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
  * acts on behalf of an authenticated end user. It retrieves an access token via the
  * {@link OAuth2AuthorizedClientManager} and attaches it as a {@code Bearer} token in the
  * {@code Authorization} header of each outgoing MCP request.
+ * <p>
+ * Prefer an {@link AuthorizedClientServiceOAuth2AuthorizedClientManager}, which stores
+ * tokens by principal name. A {@link DefaultOAuth2AuthorizedClientManager} supports
+ * anonymous users, but needs
+ * {@link AuthenticationMcpTransportContextProvider#setIncludeServletRequest(boolean)}.
  *
  * @author Daniel Garnier-Moiroux
  */

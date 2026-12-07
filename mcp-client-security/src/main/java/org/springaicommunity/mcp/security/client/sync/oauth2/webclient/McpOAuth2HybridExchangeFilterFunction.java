@@ -17,11 +17,10 @@
 package org.springaicommunity.mcp.security.client.sync.oauth2.webclient;
 
 import io.modelcontextprotocol.common.McpTransportContext;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 import reactor.core.publisher.Mono;
 
 import org.springframework.security.core.Authentication;
@@ -29,10 +28,10 @@ import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2A
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.web.reactive.function.client.ServletOAuth2AuthorizedClientExchangeFilterFunction;
 import org.springframework.security.oauth2.core.AbstractOAuth2Token;
 import org.springframework.util.Assert;
-import org.springframework.web.context.request.ServletRequestAttributes;
 import org.springframework.web.reactive.function.client.ClientRequest;
 import org.springframework.web.reactive.function.client.ClientResponse;
 import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
@@ -41,6 +40,10 @@ import org.springframework.web.reactive.function.client.ExchangeFunction;
 /**
  * {@link ExchangeFilterFunction} that uses an authorization-code access token when a user
  * context is present, and falls back to a client-credentials token otherwise.
+ * <p>
+ * With a {@link DefaultOAuth2AuthorizedClientManager}, the user context also requires the
+ * servlet request, see
+ * {@link AuthenticationMcpTransportContextProvider#setIncludeServletRequest(boolean)}.
  *
  * @author Daniel Garnier-Moiroux
  */
@@ -52,18 +55,17 @@ public class McpOAuth2HybridExchangeFilterFunction implements ExchangeFilterFunc
 
 	private static final String AUTHENTICATION_ATTR_NAME = Authentication.class.getName();
 
-	private static final String HTTP_SERVLET_REQUEST_ATTR_NAME = HttpServletRequest.class.getName();
-
-	private static final String HTTP_SERVLET_RESPONSE_ATTR_NAME = HttpServletResponse.class.getName();
-
 	private final AuthorizedClientServiceOAuth2AuthorizedClientManager serviceAuthorizedClientManager;
 
 	private final String clientCredentialsClientRegistrationId;
+
+	private final boolean requiresServletRequest;
 
 	public McpOAuth2HybridExchangeFilterFunction(OAuth2AuthorizedClientManager clientManager,
 			AuthorizedClientServiceOAuth2AuthorizedClientManager serviceAuthorizedClientManager,
 			String authorizationCodeClientRegistrationId, String clientCredentialsClientRegistrationId) {
 		this.delegate = new ServletOAuth2AuthorizedClientExchangeFilterFunction(clientManager);
+		this.requiresServletRequest = clientManager instanceof DefaultOAuth2AuthorizedClientManager;
 		this.serviceAuthorizedClientManager = serviceAuthorizedClientManager;
 		this.clientCredentialsClientRegistrationId = clientCredentialsClientRegistrationId;
 		this.delegate.setDefaultClientRegistrationId(authorizationCodeClientRegistrationId);
@@ -84,17 +86,22 @@ public class McpOAuth2HybridExchangeFilterFunction implements ExchangeFilterFunc
 		return Mono.deferContextual(ctx -> {
 			var transportContext = ctx.getOrDefault(McpTransportContext.KEY, McpTransportContext.EMPTY);
 			Assert.notNull(transportContext, "transportContext cannot be null");
-			var requestAttributes = AuthenticationMcpTransportContextProvider.getRequestAttributes(transportContext);
-			var authentication = AuthenticationMcpTransportContextProvider.getAuthentication(transportContext);
+			var clientContext = McpOAuth2ClientContext.from(transportContext);
+			var authentication = (clientContext != null) ? clientContext.authentication() : null;
+			var authorizeRequestAttributes = (clientContext != null) ? clientContext.authorizeRequestAttributes()
+					: null;
 
-			if (requestAttributes == null || authentication == null) {
+			if (authentication == null || (authorizeRequestAttributes == null && this.requiresServletRequest)) {
 				return Mono.empty();
 			}
 
 			var req = ClientRequest.from(request);
 			req.attributes(attrs -> {
-				attrs.putIfAbsent(HTTP_SERVLET_REQUEST_ATTR_NAME, requestAttributes.getRequest());
-				attrs.putIfAbsent(HTTP_SERVLET_RESPONSE_ATTR_NAME, requestAttributes.getResponse());
+				// The servlet request and response, see
+				// AuthenticationMcpTransportContextProvider
+				if (authorizeRequestAttributes != null) {
+					authorizeRequestAttributes.forEach(attrs::putIfAbsent);
+				}
 				attrs.putIfAbsent(AUTHENTICATION_ATTR_NAME, authentication);
 			});
 			return Mono.just(req.build());
