@@ -25,14 +25,13 @@ import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.modern.client.transport.McpHttpRequest;
 import io.modelcontextprotocol.modern.client.transport.McpHttpResponseInfo;
 import org.junit.jupiter.api.Test;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientAlreadyExistsException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 
-import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.oauth2.client.ClientAuthorizationRequiredException;
-import org.springframework.web.context.request.ServletRequestAttributes;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatExceptionOfType;
@@ -73,8 +72,7 @@ class OAuth2AuthorizationErrorHandlerTests {
 	@Test
 	void unauthorizedRegistersClientAndRequiresAuthorization() throws Exception {
 		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
-			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
-					McpTransportContext.EMPTY))
+			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), userContext()))
 			.satisfies(ex -> assertThat(ex.getClientRegistrationId()).isEqualTo(REGISTRATION_ID));
 
 		verify(this.clientManager).registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
@@ -100,10 +98,19 @@ class OAuth2AuthorizationErrorHandlerTests {
 	}
 
 	@Test
+	void unauthorizedWithoutUser() {
+		var handled = this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
+				McpTransportContext.EMPTY);
+
+		assertThat(handled).isFalse();
+		verifyNoInteractions(this.clientManager);
+	}
+
+	@Test
 	void unauthorizedWithoutBaseUrl() {
 		var handler = new OAuth2AuthorizationErrorHandler(this.clientManager, REGISTRATION_ID);
 
-		var handled = handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), McpTransportContext.EMPTY);
+		var handled = handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), userContext());
 
 		assertThat(handled).isFalse();
 		verifyNoInteractions(this.clientManager);
@@ -114,8 +121,7 @@ class OAuth2AuthorizationErrorHandlerTests {
 		doThrow(new DcrNotSupportedException("https://auth.example.com")).when(this.clientManager)
 			.registerClient(anyString(), anyString(), anyString(), anyString());
 
-		var handled = this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
-				McpTransportContext.EMPTY);
+		var handled = this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), userContext());
 
 		assertThat(handled).isFalse();
 	}
@@ -126,8 +132,7 @@ class OAuth2AuthorizationErrorHandlerTests {
 			.registerClient(anyString(), anyString(), anyString(), anyString());
 
 		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
-			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER),
-					McpTransportContext.EMPTY))
+			.isThrownBy(() -> this.handler.handle(this.request, response(401, WWW_AUTHENTICATE_HEADER), userContext()))
 			.satisfies(ex -> assertThat(ex.getClientRegistrationId()).isEqualTo(REGISTRATION_ID));
 	}
 
@@ -157,14 +162,15 @@ class OAuth2AuthorizationErrorHandlerTests {
 		verifyNoInteractions(this.clientManager);
 	}
 
+	private static McpTransportContext userContext() {
+		return new McpOAuth2ClientContext(new TestingAuthenticationToken("user", "password"), null)
+			.toTransportContext();
+	}
+
 	private static McpTransportContext servletRequestContext() {
-		var servletRequest = new MockHttpServletRequest("GET", "/ctx/some/path");
-		servletRequest.setScheme("https");
-		servletRequest.setServerName("servlet.example.com");
-		servletRequest.setServerPort(443);
-		servletRequest.setContextPath("/ctx");
-		return McpTransportContext.create(Map.of(AuthenticationMcpTransportContextProvider.REQUEST_ATTRIBUTES_KEY,
-				new ServletRequestAttributes(servletRequest)));
+		return new McpOAuth2ClientContext(new TestingAuthenticationToken("user", "password"),
+				"https://servlet.example.com/ctx")
+			.toTransportContext();
 	}
 
 	private static McpHttpResponseInfo response(int status, String wwwAuthenticateHeader) {

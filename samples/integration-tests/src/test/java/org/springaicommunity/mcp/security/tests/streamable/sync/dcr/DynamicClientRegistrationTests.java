@@ -2,16 +2,12 @@ package org.springaicommunity.mcp.security.tests.streamable.sync.dcr;
 
 import java.io.IOException;
 import java.net.http.HttpClient;
-import java.util.Map;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import io.modelcontextprotocol.client.McpClient;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import io.modelcontextprotocol.json.jackson3.JacksonMcpJsonMapper;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.htmlunit.HttpMethod;
 import org.htmlunit.Page;
 import org.htmlunit.WebClient;
@@ -22,7 +18,6 @@ import org.htmlunit.html.HtmlCheckBoxInput;
 import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.util.WebConnectionWrapper;
-import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -38,10 +33,13 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemo
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
+import org.springaicommunity.mcp.security.tests.AuthorizedClientManagerConfiguration;
+import org.springaicommunity.mcp.security.tests.DemoUserFilter;
 import org.springaicommunity.mcp.security.tests.InMemoryMcpClientRepository;
 import org.springaicommunity.mcp.security.tests.McpController;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.McpServerConfiguration;
+import org.springaicommunity.mcp.security.tests.common.configuration.RecordingOAuth2AuthorizedClientService;
 import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.mcp.client.common.autoconfigure.McpClientAutoConfiguration;
@@ -62,14 +60,12 @@ import org.springframework.context.annotation.Import;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
-import org.springframework.security.oauth2.client.web.HttpSessionOAuth2AuthorizedClientRepository;
-import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer.mcpClientOAuth2;
@@ -104,12 +100,12 @@ class DynamicClientRegistrationTests {
 	private McpClientRegistrationRepository clientRegistrationRepository;
 
 	@Autowired
-	private RecordingOAuth2AuthorizedClientRepository authorizedClientRepository;
+	private RecordingOAuth2AuthorizedClientService authorizedClientService;
 
 	@BeforeEach
 	void setUp() {
 		this.webClient.getOptions().setThrowExceptionOnFailingStatusCode(false);
-		this.authorizedClientRepository.clear();
+		this.authorizedClientService.clear();
 	}
 
 	@Test
@@ -140,7 +136,7 @@ class DynamicClientRegistrationTests {
 		// DCR was performed
 		assertThat(clientRegistrationRepository.findByRegistrationId(oauth2ClientRegistrationName)).isNotNull();
 		// the client was registered with the refresh_token grant
-		assertThat(authorizedClientRepository.get(oauth2ClientRegistrationName)).isNotNull()
+		assertThat(authorizedClientService.get(oauth2ClientRegistrationName)).isNotNull()
 			.extracting(OAuth2AuthorizedClient::getRefreshToken)
 			.isNotNull();
 	}
@@ -175,7 +171,7 @@ class DynamicClientRegistrationTests {
 		// No DCR: registration existed already
 		assertThat(clientRegistrationRepository.findByRegistrationId(clientRegistrationName)).isNotNull();
 		// the client was pre-registered with the refresh_token grant
-		assertThat(authorizedClientRepository.get(clientRegistrationName)).isNotNull()
+		assertThat(authorizedClientService.get(clientRegistrationName)).isNotNull()
 			.extracting(OAuth2AuthorizedClient::getRefreshToken)
 			.isNotNull();
 	}
@@ -229,7 +225,7 @@ class DynamicClientRegistrationTests {
 			consent.<HtmlCheckBoxInput>querySelector("input[name=scope][value='offline_access']").setChecked(true);
 			Page response = consent.<HtmlButton>querySelector("#submit-consent").click();
 
-			var authorizedClient = authorizedClientRepository.get(registrationId);
+			var authorizedClient = authorizedClientService.get(registrationId);
 			assertThat(authorizedClient).isNotNull();
 			assertThat(authorizedClient.getRefreshToken()).isNotNull();
 			assertThat(authorizedClient.getAccessToken().getScopes()).containsExactly("mcp:read");
@@ -252,7 +248,7 @@ class DynamicClientRegistrationTests {
 			exclude = { OAuth2AuthorizationServerJwtAutoConfiguration.class, McpClientAutoConfiguration.class,
 					StreamableHttpWebFluxTransportAutoConfiguration.class, AnthropicChatAutoConfiguration.class })
 	@Import({ AuthorizationServerConfiguration.class, McpServerConfiguration.class, InMemoryMcpClientRepository.class,
-			McpController.class })
+			McpController.class, AuthorizedClientManagerConfiguration.class })
 	static class StreamableHttpConfig {
 
 		@Bean
@@ -274,6 +270,7 @@ class DynamicClientRegistrationTests {
 		SecurityFilterChain securityFilterChain(HttpSecurity http) {
 			return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
 				.with(mcpClientOAuth2(), Customizer.withDefaults())
+				.addFilterBefore(new DemoUserFilter(), AnonymousAuthenticationFilter.class)
 				.build();
 		}
 
@@ -315,56 +312,9 @@ class DynamicClientRegistrationTests {
 		}
 
 		@Bean
-		RecordingOAuth2AuthorizedClientRepository authorizedClientRepository() {
-			return new RecordingOAuth2AuthorizedClientRepository();
-		}
-
-		@Bean
-		OAuth2AuthorizedClientManager authorizedClientManager(
-				ClientRegistrationRepository mcpClientRegistrationRepository,
-				OAuth2AuthorizedClientRepository oAuth2AuthorizedClientRepository) {
-			return new DefaultOAuth2AuthorizedClientManager(mcpClientRegistrationRepository,
-					oAuth2AuthorizedClientRepository);
-		}
-
-	}
-
-	/**
-	 * Stores authorized clients in the HTTP session, and records them so tests can
-	 * inspect the tokens obtained by the client. This is what Spring Security uses for
-	 * anonymous users, with no authenticated principal, just like our test cases.
-	 */
-	static class RecordingOAuth2AuthorizedClientRepository implements OAuth2AuthorizedClientRepository {
-
-		private final OAuth2AuthorizedClientRepository delegate = new HttpSessionOAuth2AuthorizedClientRepository();
-
-		private final Map<String, OAuth2AuthorizedClient> savedClients = new ConcurrentHashMap<>();
-
-		@Override
-		public <T extends OAuth2AuthorizedClient> @Nullable T loadAuthorizedClient(String clientRegistrationId,
-				Authentication principal, HttpServletRequest request) {
-			return this.delegate.loadAuthorizedClient(clientRegistrationId, principal, request);
-		}
-
-		@Override
-		public void saveAuthorizedClient(OAuth2AuthorizedClient authorizedClient, Authentication principal,
-				HttpServletRequest request, HttpServletResponse response) {
-			this.savedClients.put(authorizedClient.getClientRegistration().getRegistrationId(), authorizedClient);
-			this.delegate.saveAuthorizedClient(authorizedClient, principal, request, response);
-		}
-
-		@Override
-		public void removeAuthorizedClient(String clientRegistrationId, Authentication principal,
-				HttpServletRequest request, HttpServletResponse response) {
-			this.delegate.removeAuthorizedClient(clientRegistrationId, principal, request, response);
-		}
-
-		@Nullable OAuth2AuthorizedClient get(String registrationId) {
-			return this.savedClients.get(registrationId);
-		}
-
-		void clear() {
-			this.savedClients.clear();
+		RecordingOAuth2AuthorizedClientService authorizedClientService(
+				ClientRegistrationRepository clientRegistrationRepository) {
+			return new RecordingOAuth2AuthorizedClientService(clientRegistrationRepository);
 		}
 
 	}

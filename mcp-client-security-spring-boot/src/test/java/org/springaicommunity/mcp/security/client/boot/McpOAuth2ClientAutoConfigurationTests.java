@@ -59,6 +59,7 @@ import org.springframework.security.oauth2.client.ClientCredentialsOAuth2Authori
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.endpoint.AbstractRestClientOAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
@@ -68,11 +69,14 @@ import org.springframework.security.oauth2.client.endpoint.RestClientClientCrede
 import org.springframework.security.oauth2.client.endpoint.RestClientRefreshTokenTokenResponseClient;
 import org.springframework.security.oauth2.client.registration.ClientRegistration;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.AuthenticatedPrincipalOAuth2AuthorizedClientRepository;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AccessToken;
 import org.springframework.security.oauth2.core.OAuth2RefreshToken;
 import org.springframework.security.oauth2.core.http.converter.OAuth2AccessTokenResponseHttpMessageConverter;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.test.web.client.MockRestServiceServer;
 import org.springframework.web.client.RestClient;
 
@@ -252,11 +256,10 @@ class McpOAuth2ClientAutoConfigurationTests {
 	}
 
 	@Test
-	void refreshTokenResponseClientSendsResource() {
+	void refreshTokenProviderSendsResource() {
 		this.contextRunner.run(context -> {
 			var registration = addMcpRegistration(context, AuthorizationGrantType.AUTHORIZATION_CODE);
-			var client = context.getBean("mcpRefreshTokenResponseClient",
-					RestClientRefreshTokenTokenResponseClient.class);
+			var client = mcpRefreshTokenResponseClient(context);
 			var server = mockTokenEndpoint(client, "refresh_token");
 
 			var accessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "access-token", null, null);
@@ -288,9 +291,7 @@ class McpOAuth2ClientAutoConfigurationTests {
 	void authorizedClientManagerRefreshSendsResource() {
 		this.securityContextRunner.run(context -> {
 			var registration = addMcpRegistration(context, AuthorizationGrantType.AUTHORIZATION_CODE);
-			var server = mockTokenEndpoint(
-					context.getBean("mcpRefreshTokenResponseClient", RestClientRefreshTokenTokenResponseClient.class),
-					"refresh_token");
+			var server = mockTokenEndpoint(mcpRefreshTokenResponseClient(context), "refresh_token");
 			var expiredAccessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "access-token",
 					Instant.now().minus(Duration.ofHours(2)), Instant.now().minus(Duration.ofHours(1)));
 			var authorizedClient = new OAuth2AuthorizedClient(registration, "user", expiredAccessToken,
@@ -322,43 +323,62 @@ class McpOAuth2ClientAutoConfigurationTests {
 	}
 
 	@Test
-	void registersTokenResponseClients() {
-		this.contextRunner.run(context -> assertThat(context).getBeans(OAuth2AccessTokenResponseClient.class)
-			.containsOnlyKeys("mcpRefreshTokenResponseClient", "mcpClientCredentialsTokenResponseClient"));
+	void registersRefreshTokenProviderAndClientCredentialsTokenResponseClient() {
+		this.contextRunner.run(context -> {
+			assertThat(context).getBeans(RefreshTokenOAuth2AuthorizedClientProvider.class)
+				.containsOnlyKeys("mcpRefreshTokenAuthorizedClientProvider");
+			assertThat(context).getBeans(OAuth2AccessTokenResponseClient.class)
+				.containsOnlyKeys("mcpClientCredentialsTokenResponseClient");
+		});
 	}
 
 	@Test
-	void backsOffRefreshTokenResponseClient() {
+	void refreshTokenProviderUsesRefreshTokenResponseClientBean() {
 		this.contextRunner.withUserConfiguration(CustomRefreshTokenResponseClientConfiguration.class)
-			.run(context -> assertThat(context).getBeans(OAuth2AccessTokenResponseClient.class)
-				.containsOnlyKeys("refreshTokenResponseClient", "mcpClientCredentialsTokenResponseClient"));
+			.run(context -> assertThat(context.getBean(RefreshTokenOAuth2AuthorizedClientProvider.class))
+				.extracting("accessTokenResponseClient")
+				.isSameAs(context.getBean("refreshTokenResponseClient")));
 	}
 
 	@Test
-	void backsOffRefreshTokenResponseClientWithCustomRefreshTokenProvider() {
+	void backsOffRefreshTokenProviderWithCustomRefreshTokenProvider() {
 		this.contextRunner.withUserConfiguration(CustomRefreshTokenProviderConfiguration.class)
-			.run(context -> assertThat(context).getBeans(OAuth2AccessTokenResponseClient.class)
-				.containsOnlyKeys("mcpClientCredentialsTokenResponseClient"));
+			.run(context -> assertThat(context).getBeans(RefreshTokenOAuth2AuthorizedClientProvider.class)
+				.containsOnlyKeys("refreshTokenProvider"));
+	}
+
+	@Test
+	void backsOffRefreshTokenProviderWithOtherProvider() {
+		this.contextRunner.withUserConfiguration(CustomClientCredentialsProviderConfiguration.class)
+			.run(context -> assertThat(context).doesNotHaveBean(RefreshTokenOAuth2AuthorizedClientProvider.class));
 	}
 
 	@Test
 	void backsOffClientCredentialsTokenResponseClient() {
 		this.contextRunner.withUserConfiguration(CustomClientCredentialsResponseClientConfiguration.class)
 			.run(context -> assertThat(context).getBeans(OAuth2AccessTokenResponseClient.class)
-				.containsOnlyKeys("clientCredentialsResponseClient", "mcpRefreshTokenResponseClient"));
+				.containsOnlyKeys("clientCredentialsResponseClient"));
 	}
 
 	@Test
 	void backsOffClientCredentialsTokenResponseClientWithCustomClientCredentialsProvider() {
 		this.contextRunner.withUserConfiguration(CustomClientCredentialsProviderConfiguration.class)
-			.run(context -> assertThat(context).getBeans(OAuth2AccessTokenResponseClient.class)
-				.containsOnlyKeys("mcpRefreshTokenResponseClient"));
+			.run(context -> assertThat(context).doesNotHaveBean(OAuth2AccessTokenResponseClient.class));
 	}
 
 	@Test
 	void noTokenResponseClientsWithoutMcpClientRegistrationRepository() {
 		this.contextRunner.withUserConfiguration(CustomClientRegistrationRepositoryConfiguration.class)
-			.run(context -> assertThat(context).doesNotHaveBean(OAuth2AccessTokenResponseClient.class));
+			.run(context -> assertThat(context).doesNotHaveBean(OAuth2AccessTokenResponseClient.class)
+				.doesNotHaveBean(RefreshTokenOAuth2AuthorizedClientProvider.class));
+	}
+
+	private static RestClientRefreshTokenTokenResponseClient mcpRefreshTokenResponseClient(ApplicationContext context) {
+		var provider = context.getBean("mcpRefreshTokenAuthorizedClientProvider",
+				RefreshTokenOAuth2AuthorizedClientProvider.class);
+		var client = ReflectionTestUtils.getField(provider, "accessTokenResponseClient");
+		assertThat(client).isInstanceOf(RestClientRefreshTokenTokenResponseClient.class);
+		return (RestClientRefreshTokenTokenResponseClient) client;
 	}
 
 	private static ClientRegistration addMcpRegistration(ApplicationContext context, AuthorizationGrantType grantType) {
@@ -462,6 +482,16 @@ class McpOAuth2ClientAutoConfigurationTests {
 				assertThat(response.getContentAsString())
 					.contains("\"client_id\":\"https://chain.example.com" + METADATA_DOCUMENT_PATH);
 			});
+	}
+
+	@Test
+	void authorizedClientRepositoryStoresTokensInAuthorizedClientService() {
+		// McpClientOAuth2Configurer stores tokens in the repository, MCP transports read
+		// them from the service: Boot's repository must be backed by that service.
+		this.securityContextRunner.run(context -> assertThat(context.getBean(OAuth2AuthorizedClientRepository.class))
+			.isInstanceOf(AuthenticatedPrincipalOAuth2AuthorizedClientRepository.class)
+			.extracting("authorizedClientService")
+			.isSameAs(context.getBean(OAuth2AuthorizedClientService.class)));
 	}
 
 	private static MockHttpServletResponse getMetadataDocument(ApplicationContext context) throws Exception {

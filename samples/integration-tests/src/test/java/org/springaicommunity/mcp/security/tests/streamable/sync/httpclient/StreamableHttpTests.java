@@ -10,7 +10,9 @@ import io.modelcontextprotocol.spec.McpClientTransport;
 import org.junit.jupiter.api.Nested;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2AuthorizationCodeSyncHttpRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2ClientCredentialsSyncHttpRequestCustomizer;
+import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HttpClientTransportCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HybridSyncHttpRequestCustomizer;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.tests.McpClientConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.McpServerConfiguration;
@@ -19,6 +21,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.mcp.client.webflux.autoconfigure.StreamableHttpWebFluxTransportAutoConfiguration;
 import org.springframework.ai.model.anthropic.autoconfigure.AnthropicChatAutoConfiguration;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerAutoConfiguration;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerJwtAutoConfiguration;
@@ -45,6 +48,9 @@ import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 class StreamableHttpTests extends StreamableHttpAbstractTests {
 
 	private final JacksonMcpJsonMapper jsonMapper = new JacksonMcpJsonMapper(new JsonMapper());
+
+	@Autowired
+	McpOAuth2ClientManager mcpOAuth2ClientManager;
 
 	@Configuration
 	@EnableWebMvc
@@ -123,6 +129,19 @@ class StreamableHttpTests extends StreamableHttpAbstractTests {
 			})
 			.build();
 		return transport;
+	}
+
+	@Override
+	public HttpClientStreamableHttpTransport buildDynamicClientRegistrationTransport(String registrationId,
+			String baseUrl) {
+		var transportCustomizer = new OAuth2HttpClientTransportCustomizer(this.clientManager,
+				this.clientRegistrationRepository, this.mcpOAuth2ClientManager);
+		transportCustomizer.setBaseUrl(baseUrl);
+		var transport = HttpClientStreamableHttpTransport.builder(this.mcpServerUrl)
+			.clientBuilder(HttpClient.newBuilder())
+			.jsonMapper(jsonMapper);
+		transportCustomizer.customize(registrationId, transport);
+		return transport.build();
 	}
 
 }

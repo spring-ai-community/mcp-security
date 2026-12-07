@@ -38,8 +38,10 @@ import org.springframework.security.config.annotation.web.configurers.AbstractHt
 import org.springframework.security.config.annotation.web.configurers.oauth2.client.OAuth2ClientConfigurer;
 import org.springframework.security.oauth2.client.endpoint.RestClientAuthorizationCodeTokenResponseClient;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.client.web.AuthenticatedPrincipalOAuth2AuthorizedClientRepository;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizationRequestResolver;
 import org.springframework.security.oauth2.client.web.OAuth2AuthorizationRequestRedirectFilter;
+import org.springframework.security.oauth2.client.web.OAuth2AuthorizedClientRepository;
 import org.springframework.security.web.access.ExceptionTranslationFilter;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
@@ -50,8 +52,8 @@ import org.springframework.util.StringUtils;
  * Adds the RFC 8707 {@code resource} parameter to authorization requests and
  * authorization code token requests. Refresh token requests are made by the
  * {@link org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager} bean,
- * which this configurer does not control: provide an
- * {@code OAuth2AccessTokenResponseClient<OAuth2RefreshTokenGrantRequest>} bean with a
+ * which this configurer does not control: provide a
+ * {@code RefreshTokenOAuth2AuthorizedClientProvider} bean with a
  * {@link McpResourceParametersConverter}, or use {@code mcp-client-security-spring-boot},
  * which provides one.
  * <p>
@@ -61,6 +63,11 @@ import org.springframework.util.StringUtils;
  * Settings made on the configurer before it is added, as in
  * {@code http.with(mcpClientOAuth2().cimd(false), customizer)}, also override them.
  * {@code mcp-client-security-spring-boot} uses this to apply its properties.
+ * <p>
+ * Uses the {@link OAuth2AuthorizedClientRepository} bean, if any, to store tokens after
+ * authorization. MCP clients read tokens from the {@code OAuth2AuthorizedClientService}:
+ * use an {@link AuthenticatedPrincipalOAuth2AuthorizedClientRepository} backed by the
+ * same service.
  *
  * @author Daniel Garnier-Moiroux
  */
@@ -119,6 +126,7 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 	@Override
 	public void init(HttpSecurity http) {
 		var clientRegistrationRepository = getClientRegistrationRepository(http);
+		var authorizedClientRepository = getAuthorizedClientRepository(http);
 
 		http.oauth2Client(oauth2Client -> {
 			if (!Boolean.FALSE.equals(this.issParameterValidation)) {
@@ -145,6 +153,10 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 						"ClientRegistrationRepository is not of type [{}]. Instead, found bean of type [{}]. Authorization and token requests will not include a \"resource=\" parameter.",
 						McpClientRegistrationRepository.class.getName(),
 						clientRegistrationRepository.getClass().getName());
+			}
+
+			if (authorizedClientRepository != null) {
+				oauth2Client.authorizedClientRepository(authorizedClientRepository);
 			}
 
 			if (this.oauth2ClientCustomizer != null) {
@@ -236,6 +248,22 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 			http.setSharedObject(ClientRegistrationRepository.class, clientRegistrationRepository);
 		}
 		return clientRegistrationRepository;
+	}
+
+	private @Nullable OAuth2AuthorizedClientRepository getAuthorizedClientRepository(HttpSecurity http) {
+		OAuth2AuthorizedClientRepository authorizedClientRepository = http
+			.getSharedObject(OAuth2AuthorizedClientRepository.class);
+		if (authorizedClientRepository == null) {
+			authorizedClientRepository = getOptionalBean(http, OAuth2AuthorizedClientRepository.class);
+		}
+		if (authorizedClientRepository != null
+				&& !(authorizedClientRepository instanceof AuthenticatedPrincipalOAuth2AuthorizedClientRepository)) {
+			log.warn(
+					"OAuth2AuthorizedClientRepository is of type [{}], not [{}]. MCP clients read tokens from the OAuth2AuthorizedClientService, and may not find the tokens stored by this repository.",
+					authorizedClientRepository.getClass().getName(),
+					AuthenticatedPrincipalOAuth2AuthorizedClientRepository.class.getName());
+		}
+		return authorizedClientRepository;
 	}
 
 	/**

@@ -53,6 +53,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2AuthorizationCodeSyncHttpRequestCustomizer;
+import org.springaicommunity.mcp.security.tests.AuthorizedClientManagerConfiguration;
+import org.springaicommunity.mcp.security.tests.DemoUserFilter;
 import org.springaicommunity.mcp.security.tests.InMemoryMcpClientRepository;
 import org.springaicommunity.mcp.security.tests.McpController;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
@@ -81,6 +83,7 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
@@ -225,7 +228,7 @@ class LlmTests {
 			OAuth2AuthorizationServerJwtAutoConfiguration.class,
 			StreamableHttpWebFluxTransportAutoConfiguration.class })
 	@Import({ AuthorizationServerConfiguration.class, McpServerConfiguration.class, InMemoryMcpClientRepository.class,
-			McpController.class })
+			McpController.class, AuthorizedClientManagerConfiguration.class })
 	static class StreamableHttpConfig {
 
 		@Bean
@@ -247,6 +250,7 @@ class LlmTests {
 		SecurityFilterChain securityFilterChain(HttpSecurity http) {
 			return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
 				.oauth2Client(Customizer.withDefaults())
+				.addFilterBefore(new DemoUserFilter(), AnonymousAuthenticationFilter.class)
 				.build();
 		}
 

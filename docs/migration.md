@@ -14,6 +14,28 @@
 | -                                                                               | `spring.ai.mcp.client.authorization.cimd.enabled` (default `true`) |
 | -                                                                               | `spring.ai.mcp.client.authorization.base-url` (default: from the request) |
 
+### Tokens are obtained for authenticated users only, and stored by principal name
+
+This applies to every protocol version, legacy and modern, with `HttpClient` and `WebClient` transports. See
+[Users and token storage](0.2.0/mcp-client.md#users-and-token-storage).
+
+- **Anonymous users no longer get `authorization_code` tokens.** In 0.1.15, they got tokens stored in the HTTP
+  session. Now, `authorization_code` customizers and filters send the request without a token, and hybrid ones use
+  `client_credentials`. Make users log in. For demos, the docs show a filter that gives each session its own user.
+- **The servlet request is no longer captured.** `AuthenticationMcpTransportContextProvider` stores an
+  `McpOAuth2ClientContext(authentication, baseUrl)` in the `McpTransportContext`, under `McpOAuth2ClientContext.KEY`,
+  only when there is an authenticated user. `AUTHENTICATION_KEY`, `REQUEST_ATTRIBUTES_KEY`, `getAuthentication(...)`
+  and `getRequestAttributes(...)` are removed: use `McpOAuth2ClientContext.from(context)`.
+- **The servlet request is no longer passed to the `OAuth2AuthorizedClientManager`.** Spring Security's default
+  `DefaultOAuth2AuthorizedClientManager` needs it, so the customizers and filters now reject it when they are
+  created. If you pass an `OAuth2AuthorizedClientManager` to the customizers or filters yourself, use the new
+  `McpOAuth2AuthorizedClientManager`, which stores tokens by principal name in the `OAuth2AuthorizedClientService`.
+- **With `mcp-client-security-spring-boot`, your `OAuth2AuthorizedClientManager` bean is no longer used** by the MCP
+  transports. They use an `McpOAuth2AuthorizedClientManager`, which reads and stores tokens in the
+  `OAuth2AuthorizedClientService`. If you define an `OAuth2AuthorizedClientRepository` bean, such as an
+  `HttpSessionOAuth2AuthorizedClientRepository`, replace it with an
+  `AuthenticatedPrincipalOAuth2AuthorizedClientRepository` backed by that service, or remove it.
+
 ### Client ID Metadata Documents (CIMD) are on by default
 
 With `mcp-client-security-spring-boot`, each MCP connection now uses the client registration named after the

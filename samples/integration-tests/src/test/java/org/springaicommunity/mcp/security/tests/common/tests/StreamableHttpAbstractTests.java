@@ -1,8 +1,11 @@
 package org.springaicommunity.mcp.security.tests.common.tests;
 
 import java.io.IOException;
+import java.net.URL;
 import java.net.http.HttpResponse;
 import java.util.List;
+import java.util.UUID;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Pattern;
 
@@ -11,9 +14,12 @@ import io.modelcontextprotocol.client.transport.McpHttpClientTransportAuthorizat
 import io.modelcontextprotocol.spec.McpClientTransport;
 import io.modelcontextprotocol.spec.McpSchema;
 import org.htmlunit.WebClient;
+import org.htmlunit.WebRequest;
+import org.htmlunit.WebResponse;
 import org.htmlunit.html.HtmlButton;
 import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
+import org.htmlunit.util.WebConnectionWrapper;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -49,6 +55,12 @@ import static org.assertj.core.api.InstanceOfAssertFactories.type;
 @ActiveProfiles("sync")
 public abstract class StreamableHttpAbstractTests {
 
+	/**
+	 * Fail past this many authorization requests: the browser is in an authorization
+	 * loop.
+	 */
+	private static final int MAX_AUTHORIZATION_REQUESTS = 3;
+
 	public abstract McpClientTransport buildNoSecurityTransport();
 
 	public abstract McpClientTransport buildAuthorizationCodeTransport();
@@ -58,6 +70,12 @@ public abstract class StreamableHttpAbstractTests {
 	public abstract McpClientTransport buildClientCredentialsTransport();
 
 	public abstract McpClientTransport buildTokenTransport(AtomicReference<String> currentToken);
+
+	/**
+	 * An {@code authorization_code} transport that registers its client on HTTP 401, with
+	 * redirect URIs built from {@code baseUrl}.
+	 */
+	public abstract McpClientTransport buildDynamicClientRegistrationTransport(String registrationId, String baseUrl);
 
 	@Value("${authorization.server.url}")
 	String authorizationServerUrl;
@@ -258,6 +276,27 @@ public abstract class StreamableHttpAbstractTests {
 	}
 
 	@Test
+	@DisplayName("With a base URL, anonymous users are not sent to the authorization server")
+	void anonymousUserWithBaseUrl() throws IOException {
+		ensureAuthServerLogin();
+		var baseUrl = "http://127.0.0.1:" + port;
+		var transport = buildDynamicClientRegistrationTransport(UUID.randomUUID().toString(), baseUrl);
+		var client = McpClient.sync(transport)
+			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
+			.build();
+		inMemoryMcpClientRepository.addClient("test-client-anonymous", client);
+		var authorizationRequests = recordAuthorizationRequests();
+
+		var response = webClient
+			.getPage(baseUrl + "/tool/call?clientName=test-client-anonymous&toolName=greeter&anonymous=true");
+
+		// Anonymous users never get a token: authorizing would send them back to the MCP
+		// server without one, get a 401, and authorize again.
+		assertThat(authorizationRequests).isEmpty();
+		assertThat(response.getWebResponse().getStatusCode()).isEqualTo(500);
+	}
+
+	@Test
 	@DisplayName("Enforces sessions binding")
 	// Stateless transport does not have session IDs
 	@EnabledIf(value = "#{'${mcp.server.protocol}'.equals('STREAMABLE')}", loadContext = true)
@@ -308,6 +347,29 @@ public abstract class StreamableHttpAbstractTests {
 				// WebClient
 				assertThat(e).rootCause().hasMessageContaining("403 Forbidden from POST");
 			});
+	}
+
+	/**
+	 * Record the requests the browser sends to the authorization endpoint of the
+	 * authorization server, and fail on an authorization loop.
+	 */
+	private List<URL> recordAuthorizationRequests() {
+		var authorizationRequests = new CopyOnWriteArrayList<URL>();
+		new WebConnectionWrapper(this.webClient) {
+			@Override
+			public WebResponse getResponse(WebRequest request) throws IOException {
+				var url = request.getUrl();
+				if (url.toString().startsWith(authorizationServerUrl + "/oauth2/authorize")) {
+					authorizationRequests.add(url);
+					if (authorizationRequests.size() > MAX_AUTHORIZATION_REQUESTS) {
+						throw new IllegalStateException("Authorization loop: %d authorization requests: %s"
+							.formatted(authorizationRequests.size(), authorizationRequests));
+					}
+				}
+				return super.getResponse(request);
+			}
+		};
+		return authorizationRequests;
 	}
 
 	private void ensureAuthServerLogin() throws IOException {

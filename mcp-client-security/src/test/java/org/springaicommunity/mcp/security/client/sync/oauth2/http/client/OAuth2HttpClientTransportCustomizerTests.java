@@ -29,11 +29,12 @@ import io.modelcontextprotocol.client.transport.customizer.McpHttpClientTranspor
 import io.modelcontextprotocol.client.transport.customizer.McpSyncHttpClientRequestCustomizer;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
-import io.modelcontextprotocol.common.McpTransportContext;
 import org.junit.jupiter.api.Test;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 import reactor.core.publisher.Mono;
 
+import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.oauth2.client.ClientAuthorizationRequiredException;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
@@ -159,8 +160,11 @@ class OAuth2HttpClientTransportCustomizerTests {
 			when(response.headers())
 				.thenReturn(HttpHeaders.of(Map.of("WWW-Authenticate", List.of(wwwAuthenticate)), (k, v) -> true));
 
+			var context = new McpOAuth2ClientContext(new TestingAuthenticationToken("user", "password"), null)
+				.toTransportContext();
+
 			assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
-				.isThrownBy(() -> Mono.from(errorHandler.handle(request, response, McpTransportContext.EMPTY)).block());
+				.isThrownBy(() -> Mono.from(errorHandler.handle(request, response, context)).block());
 			verify(mcpOAuth2ClientManager).registerClient("my-server", "https://mcp.example.com/mcp", wwwAuthenticate,
 					"https://public.example.com/app");
 		}

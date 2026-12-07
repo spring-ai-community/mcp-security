@@ -22,25 +22,35 @@ import io.modelcontextprotocol.modern.client.transport.McpHttpRequestCustomizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.oauth2.McpOAuth2AuthorizedClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.modern.OAuth2AuthorizationCodeRequestCustomizer;
+import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.modern.OAuth2ClientCredentialsRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.modern.OAuth2HttpClientMcpTransportCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpClientCommonProperties;
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnClass;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnMissingBean;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
+import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientAutoConfiguration;
 import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
+import org.springframework.security.oauth2.client.ClientCredentialsOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
+import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedClientProvider;
+import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
+import org.springframework.security.oauth2.client.endpoint.OAuth2ClientCredentialsGrantRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.util.StringUtils;
 
 /**
@@ -60,10 +70,17 @@ import org.springframework.util.StringUtils;
  * connection uses the client registration with the same name, and clients are registered
  * through the {@link McpOAuth2ClientManager} when they do not exist.
  * <p>
- * Otherwise, if there is a single client registration,
- * {@link OAuth2AuthorizationCodeRequestCustomizer} uses that registration for all OAuth2
- * enabled calls. In case there are multiple registrations, then no customizer is
- * registered, and users should register their own customizer manually.
+ * Otherwise, if there is a single client registration, it is used for all OAuth2 enabled
+ * calls: with {@link OAuth2ClientCredentialsRequestCustomizer} for a
+ * {@code client_credentials} registration, and with
+ * {@link OAuth2AuthorizationCodeRequestCustomizer} otherwise. In case there are multiple
+ * registrations, then no customizer is registered, and users should register their own
+ * customizer manually.
+ * <p>
+ * Tokens are stored in the {@link OAuth2AuthorizedClientService}. User tokens are stored
+ * by principal name, and are only obtained for authenticated users. The application's
+ * {@link OAuth2AuthorizedClientManager} bean is not used. Refresh token requests use the
+ * {@link RefreshTokenOAuth2AuthorizedClientProvider} bean, if there is one.
  * <p>
  * In a servlet web application, a {@code McpClientCustomizer<McpClient.SyncBuilder>} sets
  * an {@link AuthenticationMcpTransportContextProvider} on all modern sync clients.
@@ -77,7 +94,7 @@ import org.springframework.util.StringUtils;
  *
  * @author Daniel Garnier-Moiroux
  */
-@AutoConfiguration(after = { McpOAuth2ClientAutoConfiguration.class })
+@AutoConfiguration(after = { McpOAuth2ClientAutoConfiguration.class, OAuth2ClientAutoConfiguration.class })
 @ConditionalOnClass(name = { HttpClientMcpTransportAutoConfiguration.MODERN_TRANSPORT_CLASS,
 		HttpClientMcpTransportAutoConfiguration.MODERN_AUTOCONFIGURATION_CLASS })
 @ConditionalOnProperty(prefix = McpClientCommonProperties.CONFIG_PREFIX, name = "type", havingValue = "SYNC",
@@ -92,13 +109,17 @@ class HttpClientMcpTransportAutoConfiguration {
 
 	@Bean
 	@ConditionalOnMissingBean
-	@ConditionalOnBean({ ClientRegistrationRepository.class, McpOAuth2ClientManager.class })
+	@ConditionalOnBean({ ClientRegistrationRepository.class, McpOAuth2ClientManager.class,
+			OAuth2AuthorizedClientService.class })
 	@Conditional(ClientRegistrationEnabledCondition.class)
 	OAuth2HttpClientMcpTransportCustomizer oauth2HttpClientMcpTransportCustomizer(
-			OAuth2AuthorizedClientManager authorizedClientManager,
 			ClientRegistrationRepository clientRegistrationRepository, McpOAuth2ClientManager mcpOAuth2ClientManager,
-			McpOAuth2ClientProperties properties) {
+			McpOAuth2ClientProperties properties, OAuth2AuthorizedClientService authorizedClientService,
+			ObjectProvider<RefreshTokenOAuth2AuthorizedClientProvider> refreshTokenAuthorizedClientProvider) {
 		log.debug("Configuring OAuth2 modern transport customizer with client registration support");
+		var authorizedClientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository,
+				authorizedClientService,
+				refreshTokenAuthorizedClientProvider.getIfUnique(RefreshTokenOAuth2AuthorizedClientProvider::new));
 		var customizer = new OAuth2HttpClientMcpTransportCustomizer(authorizedClientManager,
 				clientRegistrationRepository, mcpOAuth2ClientManager);
 		if (StringUtils.hasText(properties.getBaseUrl())) {
@@ -115,18 +136,34 @@ class HttpClientMcpTransportAutoConfiguration {
 	 */
 	@Bean
 	@ConditionalOnMissingBean
-	@ConditionalOnBean({ ClientRegistrationRepository.class })
+	@ConditionalOnBean({ ClientRegistrationRepository.class, OAuth2AuthorizedClientService.class })
 	McpClientCustomizer<HttpClientMcpTransport.Builder> preRegisteredClientMcpTransportCustomizer(
 			ClientRegistrationRepository clientRegistrationRepository,
-			OAuth2ClientProperties clientRegistrationProperties,
-			OAuth2AuthorizedClientManager oAuth2AuthorizedClientManager) {
+			OAuth2ClientProperties clientRegistrationProperties, OAuth2AuthorizedClientService authorizedClientService,
+			ObjectProvider<RefreshTokenOAuth2AuthorizedClientProvider> refreshTokenAuthorizedClientProvider,
+			ObjectProvider<ClientCredentialsOAuth2AuthorizedClientProvider> clientCredentialsAuthorizedClientProvider,
+			ObjectProvider<OAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest>> clientCredentialsTokenResponseClient) {
 
-		var registrationIds = clientRegistrationProperties.getRegistration().keySet();
-		if (registrationIds.size() == 1) {
-			var registrationId = registrationIds.iterator().next();
+		var registrationEntries = clientRegistrationProperties.getRegistration().entrySet();
+		if (registrationEntries.size() == 1) {
+			var registrationEntry = registrationEntries.iterator().next();
+			var registrationId = registrationEntry.getKey();
+			var registration = registrationEntry.getValue();
 			log.debug("Configuring pre-registered OAuth2 modern transport customizer with single registration '{}'",
 					registrationId);
 			return (name, transport) -> {
+				if (AuthorizationGrantType.CLIENT_CREDENTIALS.getValue()
+					.equalsIgnoreCase(registration.getAuthorizationGrantType())) {
+					var clientCredentialsManager = PreRegisteredClientSupport.clientCredentialsAuthorizedClientManager(
+							clientRegistrationRepository, authorizedClientService,
+							clientCredentialsAuthorizedClientProvider, clientCredentialsTokenResponseClient);
+					transport.requestCustomizer(McpHttpRequestCustomizer.fromSync(
+							new OAuth2ClientCredentialsRequestCustomizer(clientCredentialsManager, registrationId)));
+					return;
+				}
+				var oAuth2AuthorizedClientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository,
+						authorizedClientService, refreshTokenAuthorizedClientProvider
+							.getIfUnique(RefreshTokenOAuth2AuthorizedClientProvider::new));
 				var customizer = new OAuth2AuthorizationCodeRequestCustomizer(oAuth2AuthorizedClientManager,
 						clientRegistrationRepository, registrationId);
 				customizer.setFailOnMissingClientRegistration(true);
@@ -138,8 +175,8 @@ class HttpClientMcpTransportAutoConfiguration {
 					"Found {} client registrations but expected exactly 1; "
 							+ "skipping OAuth2 modern transport customization. Consider registering your own {} bean. "
 							+ "Registrations found: {}",
-					registrationIds.size(), OAuth2HttpClientMcpTransportCustomizer.class.getSimpleName(),
-					registrationIds);
+					registrationEntries.size(), OAuth2HttpClientMcpTransportCustomizer.class.getSimpleName(),
+					clientRegistrationProperties.getRegistration().keySet());
 			return (name, transport) -> {
 			};
 		}
@@ -148,7 +185,7 @@ class HttpClientMcpTransportAutoConfiguration {
 	/**
 	 * Sets an {@link AuthenticationMcpTransportContextProvider} on modern sync clients,
 	 * so that the request customizer and the authorization error handler see the current
-	 * user and servlet request. Counterpart of the legacy
+	 * user and the base URL of the servlet request. Counterpart of the legacy
 	 * {@code mcpClientTransportContextProviderCustomizer} in
 	 * {@link McpOAuth2ClientAutoConfiguration}.
 	 * <p>

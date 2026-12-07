@@ -21,14 +21,14 @@ import java.util.Collections;
 
 import io.modelcontextprotocol.common.McpTransportContext;
 import io.modelcontextprotocol.modern.client.transport.McpHttpAuthorizationErrorHandler;
-import jakarta.servlet.http.HttpServletRequest;
-import jakarta.servlet.http.HttpServletResponse;
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.OfflineAccess;
 
+import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.ClientAuthorizationException;
 import org.springframework.security.oauth2.client.ClientAuthorizationRequiredException;
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
@@ -47,14 +47,15 @@ import org.springframework.util.Assert;
  * grant, from an {@link McpTransportContext}.
  * <p>
  * Internal class used by both the legacy and the modern transport. It reads the
- * {@link org.springframework.security.core.Authentication} and the servlet request from
- * the transport context, see {@link AuthenticationMcpTransportContextProvider}, and
- * passes the servlet request and response to the {@link OAuth2AuthorizedClientManager}.
+ * {@link McpOAuth2ClientContext} from the transport context, see
+ * {@link AuthenticationMcpTransportContextProvider}, and authorizes the client for that
+ * user with the {@link OAuth2AuthorizedClientManager}. When there is no
+ * {@link McpOAuth2ClientContext}, for example for anonymous users, it returns
+ * {@code null} and the request is sent without a token.
  * <p>
- * Tokens cannot be resolved outside the context of an HTTP Servlet Request, because this
- * customizer supports {@link DefaultOAuth2AuthorizedClientManager} which supports
- * anonymous users. Anonymous users get their tokens stored in the session. Returns null
- * and the request proceeds without an authorization header.
+ * Use an authorized manager that stores tokens by principal name, such as
+ * {@link AuthorizedClientServiceOAuth2AuthorizedClientManager}. Do NOT use
+ * {@link DefaultOAuth2AuthorizedClientManager} which requires a live servlet request.
  * <p>
  * When the client registration doesn't exist yet (dynamic registration, CIMD), it returns
  * {@code null}, so that the request is sent without a token. The MCP server responds with
@@ -82,6 +83,8 @@ public final class OAuth2AuthorizationCodeAccessTokenResolver {
 	public OAuth2AuthorizationCodeAccessTokenResolver(OAuth2AuthorizedClientManager authorizedClientManager,
 			ClientRegistrationRepository clientRegistrationRepository, String clientRegistrationId) {
 		Assert.notNull(authorizedClientManager, "authorizedClientManager cannot be null");
+		Assert.isTrue(!(authorizedClientManager instanceof DefaultOAuth2AuthorizedClientManager),
+				"DefaultOAuth2AuthorizedClientManager is not supported: it requires the servlet request. Use McpOAuth2AuthorizedClientManager.");
 		Assert.notNull(clientRegistrationRepository, "clientRegistrationRepository cannot be null");
 		Assert.hasText(clientRegistrationId, "clientRegistrationId cannot be empty");
 		this.authorizedClientManager = authorizedClientManager;
@@ -100,10 +103,9 @@ public final class OAuth2AuthorizationCodeAccessTokenResolver {
 	 * manager does not support authorizing the client
 	 */
 	public @Nullable OAuth2AccessToken resolve(McpTransportContext context) {
-		var authentication = AuthenticationMcpTransportContextProvider.getAuthentication(context);
-		var requestAttributes = AuthenticationMcpTransportContextProvider.getRequestAttributes(context);
-		if (authentication == null || requestAttributes == null) {
-			log.debug("No authentication or request context found: not requesting token");
+		var clientContext = McpOAuth2ClientContext.from(context);
+		if (clientContext == null) {
+			log.debug("No authenticated user: not requesting token");
 			return null;
 		}
 
@@ -118,15 +120,12 @@ public final class OAuth2AuthorizationCodeAccessTokenResolver {
 			return null;
 		}
 
-		var authorizeRequestBuilder = OAuth2AuthorizeRequest.withClientRegistrationId(this.clientRegistrationId)
-			.principal(authentication)
-			.attribute(HttpServletRequest.class.getName(), requestAttributes.getRequest());
-		if (requestAttributes.getResponse() != null) {
-			authorizeRequestBuilder.attribute(HttpServletResponse.class.getName(), requestAttributes.getResponse());
-		}
+		var authorizeRequest = OAuth2AuthorizeRequest.withClientRegistrationId(this.clientRegistrationId)
+			.principal(clientContext.authentication())
+			.build();
 
 		log.debug("Requesting access token for client [{}]", this.clientRegistrationId);
-		var authorizedClient = authorize(authorizeRequestBuilder.build());
+		var authorizedClient = authorize(authorizeRequest);
 		if (authorizedClient == null) {
 			throw new IllegalArgumentException(
 					"Authorization not supported for client [" + this.clientRegistrationId + "]");

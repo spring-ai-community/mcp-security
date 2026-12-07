@@ -23,6 +23,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 
 /**
  * @author Daniel Garnier-Moiroux
@@ -35,7 +36,10 @@ class SecurityConfiguration {
 	Customizer<HttpSecurity> securityCustomizer() {
 		return http -> {
 			http.authorizeHttpRequests(authz -> authz.requestMatchers("/", "/error").permitAll())
-				.with(McpClientOAuth2Configurer.mcpClientOAuth2(), Customizer.withDefaults());
+				.with(McpClientOAuth2Configurer.mcpClientOAuth2(), Customizer.withDefaults())
+				// Demo only: a user per session, MCP clients do not get tokens for
+				// anonymous users
+				.addFilterBefore(new DemoUserFilter(), AnonymousAuthenticationFilter.class);
 		};
 	}
 
