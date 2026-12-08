@@ -20,8 +20,8 @@ This applies to every protocol version, legacy and modern, with `HttpClient` and
 [Users and token storage](0.2.0/mcp-client.md#users-and-token-storage).
 
 - **Anonymous users no longer get `authorization_code` tokens.** In 0.1.15, they got tokens stored in the HTTP
-  session. Now, `authorization_code` customizers and filters send the request without a token, and hybrid ones use
-  `client_credentials`. Make users log in. For demos, the docs show a filter that gives each session its own user.
+  session. Now, `authorization_code` customizers and filters send the request without a token. Make users
+  log in. For demos, the docs show a filter that gives each session its own user.
 - **The servlet request is no longer captured.** `AuthenticationMcpTransportContextProvider` stores an
   `McpOAuth2ClientContext(authentication, baseUrl)` in the `McpTransportContext`, under `McpOAuth2ClientContext.KEY`,
   only when there is an authenticated user. `AUTHENTICATION_KEY`, `REQUEST_ATTRIBUTES_KEY`, `getAuthentication(...)`
@@ -35,6 +35,13 @@ This applies to every protocol version, legacy and modern, with `HttpClient` and
   `OAuth2AuthorizedClientService`. If you define an `OAuth2AuthorizedClientRepository` bean, such as an
   `HttpSessionOAuth2AuthorizedClientRepository`, replace it with an
   `AuthenticatedPrincipalOAuth2AuthorizedClientRepository` backed by that service, or remove it.
+
+### Hybrid flows are removed
+
+`OAuth2HybridSyncHttpRequestCustomizer` and `McpOAuth2HybridExchangeFilterFunction` are removed. Use
+`OAuth2AuthorizationCodeSyncHttpRequestCustomizer` or `McpOAuth2AuthorizationCodeExchangeFilterFunction`, and make sure
+no MCP request is made without a user. With Spring Boot, turn off client initialization on startup with
+`spring.ai.mcp.client.initialized=false`.
 
 ### Client ID Metadata Documents (CIMD) are on by default
 

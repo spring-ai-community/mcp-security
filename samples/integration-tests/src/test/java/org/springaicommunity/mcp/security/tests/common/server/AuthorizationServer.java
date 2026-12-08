@@ -35,10 +35,16 @@ import org.springframework.security.config.annotation.web.configurers.oauth2.ser
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.client.metadata.DefaultClientMetadataValidator;
 import org.springframework.security.core.userdetails.User;
 import org.springframework.security.core.userdetails.UserDetailsService;
+import org.springframework.security.oauth2.core.AuthorizationGrantType;
+import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
+import org.springframework.security.oauth2.core.OAuth2Error;
+import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
 import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2AccessTokenResponseAuthenticationSuccessHandler;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
 import org.springframework.security.web.SecurityFilterChain;
+import org.springframework.security.web.authentication.AuthenticationConverter;
+import org.springframework.util.StringUtils;
 import static org.springaicommunity.mcp.security.authorizationserver.config.McpAuthorizationServerConfigurer.mcpAuthorizationServer;
 import static org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationValidator.DEFAULT_REDIRECT_URI_VALIDATOR;
 import static org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationValidator.DEFAULT_JWK_SET_URI_VALIDATOR;
@@ -66,13 +72,32 @@ public class AuthorizationServer {
 						.authorizationServerMetadataCustomizer(metadata -> metadata.scope("mcp:read")
 							.scope("offline_access")
 							.claim("client_id_metadata_document_supported", true)))
-					.tokenEndpoint(endpoint -> endpoint.accessTokenResponseHandler(tokenResponseHandler)));
+					.tokenEndpoint(endpoint -> endpoint.accessTokenResponseHandler(tokenResponseHandler)
+						.accessTokenRequestConverter(rejectMissingResource())));
 			})
 			.formLogin(Customizer.withDefaults())
 			// MCP inspector
 			.cors(cors -> cors.configurationSource(new AllowAllCorsConfigurationSource()))
 			.csrf(CsrfConfigurer::disable)
 			.build();
+	}
+
+	/**
+	 * Rejects {@code authorization_code} and {@code refresh_token} token requests without
+	 * the RFC 8707 {@code resource} parameter, so that tests fail when the client does
+	 * not send it. Runs before the default converters, and lets other requests through.
+	 */
+	private static AuthenticationConverter rejectMissingResource() {
+		return request -> {
+			var grantType = request.getParameter(OAuth2ParameterNames.GRANT_TYPE);
+			var requiresResource = AuthorizationGrantType.AUTHORIZATION_CODE.getValue().equals(grantType)
+					|| AuthorizationGrantType.REFRESH_TOKEN.getValue().equals(grantType);
+			if (requiresResource && !StringUtils.hasText(request.getParameter("resource"))) {
+				throw new OAuth2AuthenticationException(new OAuth2Error("invalid_target",
+						"The resource parameter is required for the " + grantType + " grant", null));
+			}
+			return null;
+		};
 	}
 
 	/**

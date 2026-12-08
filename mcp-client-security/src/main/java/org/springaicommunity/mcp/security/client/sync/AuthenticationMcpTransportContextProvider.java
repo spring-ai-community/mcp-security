@@ -27,9 +27,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2AuthorizationCodeSyncHttpRequestCustomizer;
-import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HybridSyncHttpRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.webclient.McpOAuth2AuthorizationCodeExchangeFilterFunction;
-import org.springaicommunity.mcp.security.client.sync.oauth2.webclient.McpOAuth2HybridExchangeFilterFunction;
 import reactor.util.context.Context;
 import reactor.util.context.ContextView;
 
@@ -53,8 +51,9 @@ import org.springframework.web.util.UriComponentsBuilder;
  * clients when they send requests to MCP servers. In Servlet applications, this is
  * achieved with {@link SecurityContextHolder} and {@link RequestContextHolder}.
  * <p>
- * When there is no user, or the user is anonymous ({@link AnonymousAuthenticationToken}),
- * nothing is captured and the transport context is {@link McpTransportContext#EMPTY}.
+ * When there is no authenticated user, for example when the user is anonymous
+ * ({@link AnonymousAuthenticationToken}), nothing is captured and the transport context
+ * is {@link McpTransportContext#EMPTY}.
  * <p>
  * This can be used in conjunction with {@link McpSyncHttpClientRequestCustomizer} and
  * {@link McpAsyncHttpClientRequestCustomizer} for legacy {@link HttpClient}-based
@@ -98,9 +97,7 @@ import org.springframework.web.util.UriComponentsBuilder;
  * @author Daniel Garnier-Moiroux
  * @see McpOAuth2ClientContext
  * @see OAuth2AuthorizationCodeSyncHttpRequestCustomizer
- * @see OAuth2HybridSyncHttpRequestCustomizer
  * @see McpOAuth2AuthorizationCodeExchangeFilterFunction
- * @see McpOAuth2HybridExchangeFilterFunction
  */
 public class AuthenticationMcpTransportContextProvider implements Supplier<McpTransportContext> {
 
@@ -153,12 +150,8 @@ public class AuthenticationMcpTransportContextProvider implements Supplier<McpTr
 
 	private static McpTransportContext fromThreadLocals() {
 		var authentication = SecurityContextHolder.getContext().getAuthentication();
-		if (authentication == null) {
-			log.debug("No authentication, creating empty McpTransportContext");
-			return McpTransportContext.EMPTY;
-		}
-		if (trustResolver.isAnonymous(authentication)) {
-			log.debug("Anonymous user, creating empty McpTransportContext");
+		if (!trustResolver.isAuthenticated(authentication)) {
+			log.debug("No authenticated user, creating empty McpTransportContext");
 			return McpTransportContext.EMPTY;
 		}
 

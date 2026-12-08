@@ -53,6 +53,8 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2AuthorizationCodeSyncHttpRequestCustomizer;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
 import org.springaicommunity.mcp.security.tests.AuthorizedClientManagerConfiguration;
 import org.springaicommunity.mcp.security.tests.DemoUserFilter;
 import org.springaicommunity.mcp.security.tests.InMemoryMcpClientRepository;
@@ -70,6 +72,8 @@ import org.springframework.ai.model.anthropic.autoconfigure.AnthropicChatPropert
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
+import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientProperties;
+import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientPropertiesMapper;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerAutoConfiguration;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerJwtAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -94,6 +98,7 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
+import static org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer.mcpClientOAuth2;
 
 /**
  * These tests mock interacting with the LLM, and letting the
@@ -249,9 +254,19 @@ class LlmTests {
 		@Bean
 		SecurityFilterChain securityFilterChain(HttpSecurity http) {
 			return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-				.oauth2Client(Customizer.withDefaults())
+				.with(mcpClientOAuth2(), Customizer.withDefaults())
 				.addFilterBefore(new DemoUserFilter(), AnonymousAuthenticationFilter.class)
 				.build();
+		}
+
+		@Bean
+		McpClientRegistrationRepository mcpClientRegistrationRepository(OAuth2ClientProperties properties,
+				@Value("${mcp.server.url}") String mcpServerUrl) {
+			var repo = new InMemoryMcpClientRegistrationRepository();
+			new OAuth2ClientPropertiesMapper(properties).asClientRegistrations()
+				.values()
+				.forEach(reg -> repo.save(reg, mcpServerUrl));
+			return repo;
 		}
 
 		@Bean

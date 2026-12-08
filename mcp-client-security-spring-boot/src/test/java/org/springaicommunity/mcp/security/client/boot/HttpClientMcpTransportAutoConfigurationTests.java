@@ -54,6 +54,8 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.ResolvableType;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.oauth2.client.AuthorizationCodeOAuth2AuthorizedClientProvider;
+import org.springframework.security.oauth2.client.ClientCredentialsOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
@@ -121,6 +123,28 @@ class HttpClientMcpTransportAutoConfigurationTests {
 				.extracting("authorizedClientManager.delegate.authorizedClientProvider.authorizedClientProviders")
 				.asInstanceOf(InstanceOfAssertFactories.LIST)
 				.contains(context.getBean(RefreshTokenOAuth2AuthorizedClientProvider.class)));
+	}
+
+	@Test
+	void customizerUsesSingleAuthorizedClientProviderBean() {
+		this.contextRunner.withUserConfiguration(ClientCredentialsProviderConfiguration.class)
+			.run(context -> assertThat(context.getBean(OAuth2HttpClientMcpTransportCustomizer.class))
+				.extracting("authorizedClientManager.delegate.authorizedClientProvider.authorizedClientProviders")
+				.asInstanceOf(InstanceOfAssertFactories.LIST)
+				.contains(context.getBean(ClientCredentialsOAuth2AuthorizedClientProvider.class))
+				.noneMatch(RefreshTokenOAuth2AuthorizedClientProvider.class::isInstance));
+	}
+
+	@Test
+	void customizerDoesNotRefreshTokensWithMultipleAuthorizedClientProviderBeans() {
+		this.contextRunner
+			.withUserConfiguration(RefreshTokenProviderConfiguration.class,
+					ClientCredentialsProviderConfiguration.class)
+			.run(context -> assertThat(context.getBean(OAuth2HttpClientMcpTransportCustomizer.class))
+				.extracting("authorizedClientManager.delegate.authorizedClientProvider.authorizedClientProviders")
+				.asInstanceOf(InstanceOfAssertFactories.LIST)
+				.singleElement()
+				.isInstanceOf(AuthorizationCodeOAuth2AuthorizedClientProvider.class));
 	}
 
 	@Test
@@ -469,6 +493,16 @@ class HttpClientMcpTransportAutoConfigurationTests {
 		@Bean
 		RefreshTokenOAuth2AuthorizedClientProvider refreshTokenAuthorizedClientProvider() {
 			return new RefreshTokenOAuth2AuthorizedClientProvider();
+		}
+
+	}
+
+	@Configuration
+	static class ClientCredentialsProviderConfiguration {
+
+		@Bean
+		ClientCredentialsOAuth2AuthorizedClientProvider clientCredentialsAuthorizedClientProvider() {
+			return new ClientCredentialsOAuth2AuthorizedClientProvider();
 		}
 
 	}

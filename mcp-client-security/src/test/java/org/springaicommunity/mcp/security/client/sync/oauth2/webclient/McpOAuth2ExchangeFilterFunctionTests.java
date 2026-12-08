@@ -32,7 +32,6 @@ import reactor.util.context.Context;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
-import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
@@ -44,8 +43,7 @@ import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException
 import static org.mockito.Mockito.mock;
 
 /**
- * Tests for {@link McpOAuth2AuthorizationCodeExchangeFilterFunction} and
- * {@link McpOAuth2HybridExchangeFilterFunction}.
+ * Tests for {@link McpOAuth2AuthorizationCodeExchangeFilterFunction}.
  *
  * @author Daniel Garnier-Moiroux
  */
@@ -91,44 +89,6 @@ class McpOAuth2ExchangeFilterFunctionTests {
 
 			assertThatIllegalArgumentException()
 				.isThrownBy(() -> new McpOAuth2AuthorizationCodeExchangeFilterFunction(defaultManager, "registration"))
-				.withMessageContaining("McpOAuth2AuthorizedClientManager");
-		}
-
-	}
-
-	@Nested
-	class Hybrid {
-
-		private final McpOAuth2HybridExchangeFilterFunction filter = new McpOAuth2HybridExchangeFilterFunction(
-				mock(OAuth2AuthorizedClientManager.class),
-				mock(AuthorizedClientServiceOAuth2AuthorizedClientManager.class), "authcode", "clientcreds");
-
-		@Test
-		@DisplayName("Adds the authentication, not the servlet request, to the request attributes")
-		void authentication() {
-			var updated = updateRequest(this.filter::updateRequestWithMcpTransportContext, USER_CONTEXT);
-
-			assertThat(updated).isNotNull();
-			assertThat(updated.attributes()).containsEntry(Authentication.class.getName(), USER)
-				.doesNotContainKey(HttpServletRequest.class.getName());
-		}
-
-		@Test
-		@DisplayName("Falls back to client_credentials without authenticated user")
-		void noUser() {
-			assertThat(updateRequest(this.filter::updateRequestWithMcpTransportContext, McpTransportContext.EMPTY))
-				.isNull();
-		}
-
-		@Test
-		@DisplayName("Rejects DefaultOAuth2AuthorizedClientManager, which requires the servlet request")
-		void rejectsDefaultManager() {
-			var defaultManager = new DefaultOAuth2AuthorizedClientManager(mock(ClientRegistrationRepository.class),
-					new HttpSessionOAuth2AuthorizedClientRepository());
-
-			assertThatIllegalArgumentException()
-				.isThrownBy(() -> new McpOAuth2HybridExchangeFilterFunction(defaultManager,
-						mock(AuthorizedClientServiceOAuth2AuthorizedClientManager.class), "authcode", "clientcreds"))
 				.withMessageContaining("McpOAuth2AuthorizedClientManager");
 		}
 

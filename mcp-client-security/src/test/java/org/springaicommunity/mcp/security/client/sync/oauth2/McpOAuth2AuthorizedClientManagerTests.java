@@ -85,6 +85,20 @@ class McpOAuth2AuthorizedClientManagerTests {
 	}
 
 	@Test
+	@DisplayName("Does not refresh expired tokens without a refresh token provider")
+	void noRefreshTokenProvider() {
+		var expired = accessToken("expired", Instant.now().minusSeconds(60));
+		this.authorizedClientService.saveAuthorizedClient(new OAuth2AuthorizedClient(this.registration, USER.getName(),
+				expired, new OAuth2RefreshToken("refresh", Instant.now().minusSeconds(600))), USER);
+		var manager = new McpOAuth2AuthorizedClientManager(this.registrations, this.authorizedClientService);
+
+		var authorizedClient = manager.authorize(authorizeRequest());
+
+		assertThat(authorizedClient).isNotNull();
+		assertThat(authorizedClient.getAccessToken().getTokenValue()).isEqualTo("expired");
+	}
+
+	@Test
 	@DisplayName("Refreshes expired tokens with the refresh token provider, and stores the new token")
 	void refreshToken() {
 		var expired = accessToken("expired", Instant.now().minusSeconds(60));
