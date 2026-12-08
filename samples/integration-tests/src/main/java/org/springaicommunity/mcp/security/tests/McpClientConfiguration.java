@@ -16,21 +16,10 @@
 
 package org.springaicommunity.mcp.security.tests;
 
-import java.util.ArrayList;
-
-import io.modelcontextprotocol.client.McpClient;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
-import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrMcpOAuth2ClientManager;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
-import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
 
-import org.springframework.ai.mcp.customizer.McpClientCustomizer;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientProperties;
 import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientPropertiesMapper;
 import org.springframework.context.annotation.Bean;
@@ -45,19 +34,16 @@ import org.springframework.security.web.authentication.AnonymousAuthenticationFi
 import static org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer.mcpClientOAuth2;
 
 /**
+ * MCP client configuration, on top of the {@code mcp-client-security-spring-boot}
+ * auto-configuration.
+ *
  * @author Daniel Garnier-Moiroux
  */
 @Configuration
 @Import({ InMemoryMcpClientRepository.class, McpController.class, InMemoryModernMcpClientRepository.class,
 		ModernMcpController.class, AuthorizedClientManagerConfiguration.class })
 @EnableWebSecurity
-@EnableConfigurationProperties(OAuth2ClientProperties.class)
 public class McpClientConfiguration {
-
-	@Bean
-	McpClientCustomizer<McpClient.SyncSpec> syncClientCustomizer() {
-		return (name, syncSpec) -> syncSpec.transportContextProvider(new AuthenticationMcpTransportContextProvider());
-	}
 
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
@@ -68,20 +54,18 @@ public class McpClientConfiguration {
 			.build();
 	}
 
+	/**
+	 * Replaces the auto-configured repository, so that pre-registered clients send the
+	 * MCP server URL as {@code resource=}.
+	 */
 	@Bean
 	McpClientRegistrationRepository mcpClientRegistrationRepository(OAuth2ClientProperties properties,
 			@Value("${mcp.server.url:}") String mcpServerUrl) {
 		var repo = new InMemoryMcpClientRegistrationRepository();
-		new ArrayList<>(new OAuth2ClientPropertiesMapper(properties).asClientRegistrations().values())
+		new OAuth2ClientPropertiesMapper(properties).asClientRegistrations()
+			.values()
 			.forEach(reg -> repo.save(reg, mcpServerUrl));
 		return repo;
-	}
-
-	@Bean
-	McpOAuth2ClientManager mcpOAuth2ClientManager(McpClientRegistrationRepository mcpClientRegistrationRepository) {
-		return new DcrMcpOAuth2ClientManager(mcpClientRegistrationRepository,
-				new DynamicClientRegistrationService(new DefaultUrlValidator(true)),
-				new McpMetadataDiscoveryService(new DefaultUrlValidator(true)), new DefaultUrlValidator(true));
 	}
 
 }
