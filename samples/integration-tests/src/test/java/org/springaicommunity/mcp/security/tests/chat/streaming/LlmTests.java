@@ -43,22 +43,15 @@ import com.anthropic.models.messages.ToolResultBlockParam;
 import com.anthropic.models.messages.ToolUseBlock;
 import com.anthropic.models.messages.Usage;
 import com.fasterxml.jackson.annotation.JsonProperty;
-import io.modelcontextprotocol.client.McpClient;
-import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import org.htmlunit.WebClient;
 import org.htmlunit.html.HtmlButton;
 import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
-import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2AuthorizationCodeSyncHttpRequestCustomizer;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
-import org.springaicommunity.mcp.security.tests.AuthorizedClientManagerConfiguration;
-import org.springaicommunity.mcp.security.tests.DemoUserFilter;
-import org.springaicommunity.mcp.security.tests.InMemoryMcpClientRepository;
-import org.springaicommunity.mcp.security.tests.McpController;
+import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HttpClientTransportCustomizer;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
+import org.springaicommunity.mcp.security.tests.McpClientConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.McpServerConfiguration;
 import tools.jackson.core.JacksonException;
@@ -67,13 +60,10 @@ import tools.jackson.databind.ObjectMapper;
 import org.springframework.ai.anthropic.AnthropicChatModel;
 import org.springframework.ai.anthropic.AnthropicChatOptions;
 import org.springframework.ai.mcp.client.webflux.autoconfigure.StreamableHttpWebFluxTransportAutoConfiguration;
-import org.springframework.ai.mcp.customizer.McpClientCustomizer;
 import org.springframework.ai.model.anthropic.autoconfigure.AnthropicChatProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.EnableAutoConfiguration;
-import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientProperties;
-import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientPropertiesMapper;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerAutoConfiguration;
 import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerJwtAutoConfiguration;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -81,13 +71,9 @@ import org.springframework.boot.test.web.server.LocalServerPort;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
-import org.springframework.security.config.Customizer;
-import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 
@@ -98,7 +84,6 @@ import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.reset;
 import static org.mockito.Mockito.when;
-import static org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer.mcpClientOAuth2;
 
 /**
  * These tests mock interacting with the LLM, and letting the
@@ -232,41 +217,19 @@ class LlmTests {
 	@EnableAutoConfiguration(exclude = { OAuth2AuthorizationServerAutoConfiguration.class,
 			OAuth2AuthorizationServerJwtAutoConfiguration.class,
 			StreamableHttpWebFluxTransportAutoConfiguration.class })
-	@Import({ AuthorizationServerConfiguration.class, McpServerConfiguration.class, InMemoryMcpClientRepository.class,
-			McpController.class, AuthorizedClientManagerConfiguration.class })
+	@Import({ AuthorizationServerConfiguration.class, McpServerConfiguration.class, McpClientConfiguration.class })
 	static class StreamableHttpConfig {
 
+		/**
+		 * Replaces the auto-configured customizer: the {@code greeter} connection uses
+		 * the {@code authserver} registration.
+		 */
 		@Bean
-		McpClientCustomizer<McpClient.SyncSpec> syncClientCustomizer() {
-			return (name, syncSpec) -> syncSpec
-				.transportContextProvider(new AuthenticationMcpTransportContextProvider());
-		}
-
-		@Bean
-		McpClientCustomizer<HttpClientStreamableHttpTransport.Builder> transportCustomizer(
-				OAuth2AuthorizedClientManager clientManager,
-				ClientRegistrationRepository clientRegistrationRepository) {
-			return (name, builder) -> builder
-				.httpRequestCustomizer(new OAuth2AuthorizationCodeSyncHttpRequestCustomizer(clientManager,
-						clientRegistrationRepository, "authserver"));
-		}
-
-		@Bean
-		SecurityFilterChain securityFilterChain(HttpSecurity http) {
-			return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-				.with(mcpClientOAuth2(), Customizer.withDefaults())
-				.addFilterBefore(new DemoUserFilter(), AnonymousAuthenticationFilter.class)
-				.build();
-		}
-
-		@Bean
-		McpClientRegistrationRepository mcpClientRegistrationRepository(OAuth2ClientProperties properties,
-				@Value("${mcp.server.url}") String mcpServerUrl) {
-			var repo = new InMemoryMcpClientRegistrationRepository();
-			new OAuth2ClientPropertiesMapper(properties).asClientRegistrations()
-				.values()
-				.forEach(reg -> repo.save(reg, mcpServerUrl));
-			return repo;
+		OAuth2HttpClientTransportCustomizer transportCustomizer(OAuth2AuthorizedClientManager clientManager,
+				ClientRegistrationRepository clientRegistrationRepository,
+				McpOAuth2ClientManager mcpOAuth2ClientManager) {
+			return new OAuth2HttpClientTransportCustomizer(clientManager, clientRegistrationRepository,
+					mcpOAuth2ClientManager, "authserver");
 		}
 
 		@Bean

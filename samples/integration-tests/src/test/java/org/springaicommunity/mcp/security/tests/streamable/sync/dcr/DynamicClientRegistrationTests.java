@@ -29,11 +29,9 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.Dc
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationRequest;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationService;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
-import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.common.url.DefaultUrlValidator;
-import org.springaicommunity.mcp.security.tests.AuthorizedClientManagerConfiguration;
+import org.springaicommunity.mcp.security.common.url.UrlValidator;
 import org.springaicommunity.mcp.security.tests.DemoUserFilter;
 import org.springaicommunity.mcp.security.tests.InMemoryMcpClientRepository;
 import org.springaicommunity.mcp.security.tests.McpController;
@@ -44,7 +42,6 @@ import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.ai.mcp.client.common.autoconfigure.McpClientAutoConfiguration;
 import org.springframework.ai.mcp.client.webflux.autoconfigure.StreamableHttpWebFluxTransportAutoConfiguration;
-import org.springframework.ai.mcp.customizer.McpClientCustomizer;
 import org.springframework.ai.model.anthropic.autoconfigure.AnthropicChatAutoConfiguration;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
@@ -61,8 +58,6 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
-import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
@@ -74,6 +69,9 @@ import static org.springaicommunity.mcp.security.client.sync.config.McpClientOAu
 		mcp.server.class=org.springaicommunity.mcp.security.tests.streamable.sync.server.StreamableHttpMcpServer
 		mcp.server.protocol=STREAMABLE
 		mcp.server.validate-audience-claim=true
+		spring.ai.mcp.client.authorization.allow-loopback-addresses=true
+		spring.ai.mcp.client.authorization.cimd.enabled=false
+		spring.ai.mcp.client.authorization.dynamic-client-registration.enabled=true
 		""")
 class DynamicClientRegistrationTests {
 
@@ -248,23 +246,8 @@ class DynamicClientRegistrationTests {
 			exclude = { OAuth2AuthorizationServerJwtAutoConfiguration.class, McpClientAutoConfiguration.class,
 					StreamableHttpWebFluxTransportAutoConfiguration.class, AnthropicChatAutoConfiguration.class })
 	@Import({ AuthorizationServerConfiguration.class, McpServerConfiguration.class, InMemoryMcpClientRepository.class,
-			McpController.class, AuthorizedClientManagerConfiguration.class })
+			McpController.class })
 	static class StreamableHttpConfig {
-
-		@Bean
-		McpClientCustomizer<McpClient.SyncSpec> syncClientCustomizer() {
-			return (name, syncSpec) -> syncSpec
-				.transportContextProvider(new AuthenticationMcpTransportContextProvider());
-		}
-
-		@Bean
-		OAuth2HttpClientTransportCustomizer clientTransportCustomizer(
-				OAuth2AuthorizedClientManager oAuth2AuthorizedClientManager,
-				ClientRegistrationRepository clientRegistrationRepository,
-				McpOAuth2ClientManager mcpOAuth2ClientManager) {
-			return new OAuth2HttpClientTransportCustomizer(oAuth2AuthorizedClientManager, clientRegistrationRepository,
-					mcpOAuth2ClientManager);
-		}
 
 		@Bean
 		SecurityFilterChain securityFilterChain(HttpSecurity http) {
@@ -279,8 +262,12 @@ class DynamicClientRegistrationTests {
 		 * {@code docs/migration.md}.
 		 */
 		@Bean
-		ApplicationListener<ServletWebServerInitializedEvent> preRegisterClient(DcrMcpOAuth2ClientManager clientManager,
-				@Value("${mcp.server.url}") String mcpServerBaseUrl) {
+		ApplicationListener<ServletWebServerInitializedEvent> preRegisterClient(
+				McpClientRegistrationRepository repository, McpMetadataDiscoveryService discoveryService,
+				UrlValidator urlValidator, @Value("${mcp.server.url}") String mcpServerBaseUrl) {
+			// we need to build a client manager because it's not exposed as a bean
+			var clientManager = new DcrMcpOAuth2ClientManager(repository,
+					new DynamicClientRegistrationService(urlValidator), discoveryService, urlValidator);
 			return event -> {
 				var redirectUri = "http://localhost:" + event.getWebServer().getPort() + "/authorize/oauth2/code/"
 						+ PRE_REGISTRATION_ID;
@@ -295,20 +282,6 @@ class DynamicClientRegistrationTests {
 					throw new IllegalStateException(ex);
 				}
 			};
-		}
-
-		@Bean
-		DcrMcpOAuth2ClientManager mcpOAuth2ClientManager(
-				McpClientRegistrationRepository mcpClientRegistrationRepository) {
-			var validator = new DefaultUrlValidator(true);
-			return new DcrMcpOAuth2ClientManager(mcpClientRegistrationRepository,
-					new DynamicClientRegistrationService(validator), new McpMetadataDiscoveryService(validator),
-					validator);
-		}
-
-		@Bean
-		McpClientRegistrationRepository mcpClientRegistrationRepository() {
-			return new InMemoryMcpClientRegistrationRepository();
 		}
 
 		@Bean

@@ -67,7 +67,7 @@
         </dependency>
         <dependency>
             <groupId>org.springaicommunity</groupId>
-            <artifactId>mcp-client-security</artifactId>
+            <artifactId>mcp-client-security-spring-boot</artifactId>
             <version>0.2.0-SNAPSHOT</version>
         </dependency>
         <dependency>
