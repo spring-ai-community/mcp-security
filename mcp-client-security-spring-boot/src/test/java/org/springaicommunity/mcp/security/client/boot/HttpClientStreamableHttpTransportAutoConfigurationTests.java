@@ -30,6 +30,7 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2C
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HttpClientTransportCustomizer;
 
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
+import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientAutoConfiguration;
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
@@ -38,7 +39,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.ResolvableType;
-import org.springframework.security.oauth2.client.AuthorizationCodeOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.ClientCredentialsOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
@@ -111,15 +111,14 @@ class HttpClientStreamableHttpTransportAutoConfigurationTests {
 	}
 
 	@Test
-	void customizerDoesNotRefreshTokensWithMultipleAuthorizedClientProviderBeans() {
+	void customizerFailsWithMultipleAuthorizedClientProviderBeans() {
 		this.contextRunner
 			.withUserConfiguration(RefreshTokenProviderConfiguration.class,
 					ClientCredentialsProviderConfiguration.class)
-			.run(context -> assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class))
-				.extracting("authorizedClientManager.delegate.authorizedClientProvider.authorizedClientProviders")
-				.asInstanceOf(InstanceOfAssertFactories.LIST)
-				.singleElement()
-				.isInstanceOf(AuthorizationCodeOAuth2AuthorizedClientProvider.class));
+			.run(context -> assertThat(context).hasFailed()
+				.getFailure()
+				.rootCause()
+				.isInstanceOf(NoUniqueBeanDefinitionException.class));
 	}
 
 	@Test
@@ -211,6 +210,25 @@ class HttpClientStreamableHttpTransportAutoConfigurationTests {
 			.run(context -> assertThat(getPreRegisteredRequestCustomizer(context))
 				.extracting("accessTokenResolver.authorizedClientManager.authorizedClientProvider")
 				.isSameAs(context.getBean(ClientCredentialsOAuth2AuthorizedClientProvider.class)));
+	}
+
+	@Test
+	void preRegisteredAuthorizationCodeCustomizerFailsWithMultipleAuthorizedClientProviderBeans() {
+		this.contextRunner.withPropertyValues(preRegisteredClient("authorization_code"))
+			.withUserConfiguration(RefreshTokenProviderConfiguration.class,
+					ClientCredentialsProviderConfiguration.class)
+			.run(context -> assertThat(context).hasFailed()
+				.getFailure()
+				.rootCause()
+				.isInstanceOf(NoUniqueBeanDefinitionException.class));
+	}
+
+	@Test
+	void preRegisteredClientCredentialsCustomizerIgnoresMultipleAuthorizedClientProviderBeans() {
+		this.contextRunner.withPropertyValues(preRegisteredClient("client_credentials"))
+			.withUserConfiguration(RefreshTokenProviderConfiguration.class,
+					ClientCredentialsProviderConfiguration.class)
+			.run(context -> assertThat(context).hasNotFailed());
 	}
 
 	@Test

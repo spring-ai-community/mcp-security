@@ -40,7 +40,7 @@ public class AuthorizedClientManagerConfiguration {
 			OAuth2AuthorizedClientService authorizedClientService,
 			ObjectProvider<OAuth2AuthorizedClientProvider> authorizedClientProvider) {
 		return new McpOAuth2AuthorizedClientManager(clientRegistrationRepository, authorizedClientService,
-				authorizedClientProvider.getIfUnique());
+				authorizedClientProvider.getIfAvailable());
 	}
 
 }

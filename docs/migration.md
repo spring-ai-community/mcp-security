@@ -35,6 +35,13 @@ This applies to every protocol version, legacy and modern, with `HttpClient` and
   `OAuth2AuthorizedClientService`. If you define an `OAuth2AuthorizedClientRepository` bean, such as an
   `HttpSessionOAuth2AuthorizedClientRepository`, replace it with an
   `AuthenticatedPrincipalOAuth2AuthorizedClientRepository` backed by that service, or remove it.
+- **With `mcp-client-security-spring-boot`, multiple `OAuth2AuthorizedClientProvider` beans make the application fail
+  to start**, with a `NoUniqueBeanDefinitionException`. The MCP transports refresh tokens with a single provider bean.
+  If you define, for example, both a `RefreshTokenOAuth2AuthorizedClientProvider` and a
+  `ClientCredentialsOAuth2AuthorizedClientProvider` bean, mark the refresh token provider as `@Primary`, or define a
+  single `DelegatingOAuth2AuthorizedClientProvider` bean instead. Spring Security's default
+  `OAuth2AuthorizedClientManager` still uses all the provider beans. See
+  [Refresh tokens and client credentials](0.2.0/mcp-client.md#refresh-tokens-and-client-credentials).
 
 ### Hybrid flows are removed
 

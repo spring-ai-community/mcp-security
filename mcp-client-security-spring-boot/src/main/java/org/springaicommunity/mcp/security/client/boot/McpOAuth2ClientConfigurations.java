@@ -101,7 +101,9 @@ class McpOAuth2ClientConfigurations {
 		 * transports. Uses the refresh token {@link OAuth2AccessTokenResponseClient}
 		 * bean, if there is one. Backs off when there is any
 		 * {@link OAuth2AuthorizedClientProvider} bean, so that Spring Security uses that
-		 * provider configuration unchanged.
+		 * provider configuration unchanged. The MCP transports then use that bean as
+		 * well, and refresh token requests only include the {@code resource} parameter if
+		 * that bean adds it.
 		 */
 		@Bean
 		@ConditionalOnMissingBean(OAuth2AuthorizedClientProvider.class)

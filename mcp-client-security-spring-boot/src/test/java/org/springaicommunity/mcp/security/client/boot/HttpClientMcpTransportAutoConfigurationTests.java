@@ -42,6 +42,7 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.modern.
 
 import org.springframework.ai.mcp.client.common.autoconfigure.McpClientModernAutoConfiguration;
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
+import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.security.oauth2.client.autoconfigure.OAuth2ClientAutoConfiguration;
 import org.springframework.boot.test.context.FilteredClassLoader;
@@ -54,7 +55,6 @@ import org.springframework.context.annotation.Import;
 import org.springframework.core.ResolvableType;
 import org.springframework.http.HttpHeaders;
 import org.springframework.security.authentication.TestingAuthenticationToken;
-import org.springframework.security.oauth2.client.AuthorizationCodeOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.ClientCredentialsOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
@@ -136,15 +136,14 @@ class HttpClientMcpTransportAutoConfigurationTests {
 	}
 
 	@Test
-	void customizerDoesNotRefreshTokensWithMultipleAuthorizedClientProviderBeans() {
+	void customizerFailsWithMultipleAuthorizedClientProviderBeans() {
 		this.contextRunner
 			.withUserConfiguration(RefreshTokenProviderConfiguration.class,
 					ClientCredentialsProviderConfiguration.class)
-			.run(context -> assertThat(context.getBean(OAuth2HttpClientMcpTransportCustomizer.class))
-				.extracting("authorizedClientManager.delegate.authorizedClientProvider.authorizedClientProviders")
-				.asInstanceOf(InstanceOfAssertFactories.LIST)
-				.singleElement()
-				.isInstanceOf(AuthorizationCodeOAuth2AuthorizedClientProvider.class));
+			.run(context -> assertThat(context).hasFailed()
+				.getFailure()
+				.rootCause()
+				.isInstanceOf(NoUniqueBeanDefinitionException.class));
 	}
 
 	@Test
@@ -249,6 +248,25 @@ class HttpClientMcpTransportAutoConfigurationTests {
 
 			assertThat(headers.get(HttpHeaders.AUTHORIZATION)).containsExactly("Bearer test-access-token");
 		});
+	}
+
+	@Test
+	void preRegisteredAuthorizationCodeCustomizerFailsWithMultipleAuthorizedClientProviderBeans() {
+		this.contextRunner.withPropertyValues(preRegisteredClient("authorization_code"))
+			.withUserConfiguration(RefreshTokenProviderConfiguration.class,
+					ClientCredentialsProviderConfiguration.class)
+			.run(context -> assertThat(context).hasFailed()
+				.getFailure()
+				.rootCause()
+				.isInstanceOf(NoUniqueBeanDefinitionException.class));
+	}
+
+	@Test
+	void preRegisteredClientCredentialsCustomizerIgnoresMultipleAuthorizedClientProviderBeans() {
+		this.contextRunner.withPropertyValues(preRegisteredClient("client_credentials"))
+			.withUserConfiguration(RefreshTokenProviderConfiguration.class,
+					ClientCredentialsProviderConfiguration.class)
+			.run(context -> assertThat(context).hasNotFailed());
 	}
 
 	@Test

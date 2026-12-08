@@ -22,9 +22,11 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.McpOAuth2Authorized
 import org.springaicommunity.mcp.security.client.sync.oauth2.webclient.McpOAuth2AuthorizationCodeExchangeFilterFunction;
 
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
+import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.web.reactive.function.client.WebClient;
 
@@ -46,8 +48,10 @@ class McpConfiguration {
 	 */
 	@Bean
 	WebClient.Builder mcpWebClientBuilder(ClientRegistrationRepository clientRegistrationRepository,
-			OAuth2AuthorizedClientService authorizedClientService) {
-		var clientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository, authorizedClientService);
+			OAuth2AuthorizedClientService authorizedClientService,
+			ObjectProvider<RefreshTokenOAuth2AuthorizedClientProvider> refreshTokenProvider) {
+		var clientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository, authorizedClientService,
+				refreshTokenProvider.getIfAvailable(RefreshTokenOAuth2AuthorizedClientProvider::new));
 		return WebClient.builder()
 			.filter(new McpOAuth2AuthorizationCodeExchangeFilterFunction(clientManager, "authserver"));
 	}
