@@ -411,8 +411,14 @@ The refresh token provider uses your `OAuth2AccessTokenResponseClient<OAuth2Refr
 define one. It backs off if you define any `OAuth2AuthorizedClientProvider` bean, and the client credentials response
 client backs off if you define your own, or a `ClientCredentialsOAuth2AuthorizedClientProvider` bean. In that case,
 configure the response client on your provider with `McpResourceParametersConverter`, as shown below. The MCP
-transports pass the `OAuth2AuthorizedClientProvider` bean to the `McpOAuth2AuthorizedClientManager` if there is exactly
-one, by default the refresh token provider. Otherwise, they do not refresh tokens.
+transports pass the `OAuth2AuthorizedClientProvider` bean to the `McpOAuth2AuthorizedClientManager`, by default the
+refresh token provider. If your bean is not a `RefreshTokenOAuth2AuthorizedClientProvider`, MCP tokens might not be
+refreshed, and refresh token requests might not include the `resource=` parameter: the auto-configuration logs this at
+`DEBUG` level. If there are multiple `OAuth2AuthorizedClientProvider` beans, the application fails to start: define a
+single `DelegatingOAuth2AuthorizedClientProvider` bean instead, or mark one as `@Primary`. If there is no
+`OAuth2AuthorizedClientProvider` bean, MCP tokens are not refreshed. This happens when you define your own
+`ClientRegistrationRepository` bean that is not an `McpClientRegistrationRepository`: the auto-configuration does not
+create the refresh token provider. Define a `RefreshTokenOAuth2AuthorizedClientProvider` bean to refresh tokens.
 
 Without Spring Boot, define the beans yourself:
 
