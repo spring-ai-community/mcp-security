@@ -71,6 +71,15 @@ class AuthenticationMcpTransportContextProviderTests {
 	}
 
 	@Test
+	@DisplayName("Captures nothing for unauthenticated users")
+	void unauthenticated() {
+		SecurityContextHolder.getContext().setAuthentication(new TestingAuthenticationToken("user", "password"));
+		setServletRequest();
+
+		assertThat(this.provider.get()).isSameAs(McpTransportContext.EMPTY);
+	}
+
+	@Test
 	@DisplayName("Captures the authentication, without base URL outside a servlet request")
 	void authenticationOnly() {
 		SecurityContextHolder.getContext().setAuthentication(USER);

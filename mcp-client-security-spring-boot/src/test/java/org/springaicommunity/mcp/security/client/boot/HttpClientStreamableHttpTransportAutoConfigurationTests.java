@@ -38,6 +38,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.ResolvableType;
+import org.springframework.security.oauth2.client.AuthorizationCodeOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.ClientCredentialsOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
@@ -97,6 +98,28 @@ class HttpClientStreamableHttpTransportAutoConfigurationTests {
 				.extracting("authorizedClientManager.delegate.authorizedClientProvider.authorizedClientProviders")
 				.asInstanceOf(InstanceOfAssertFactories.LIST)
 				.contains(context.getBean(RefreshTokenOAuth2AuthorizedClientProvider.class)));
+	}
+
+	@Test
+	void customizerUsesSingleAuthorizedClientProviderBean() {
+		this.contextRunner.withUserConfiguration(ClientCredentialsProviderConfiguration.class)
+			.run(context -> assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class))
+				.extracting("authorizedClientManager.delegate.authorizedClientProvider.authorizedClientProviders")
+				.asInstanceOf(InstanceOfAssertFactories.LIST)
+				.contains(context.getBean(ClientCredentialsOAuth2AuthorizedClientProvider.class))
+				.noneMatch(RefreshTokenOAuth2AuthorizedClientProvider.class::isInstance));
+	}
+
+	@Test
+	void customizerDoesNotRefreshTokensWithMultipleAuthorizedClientProviderBeans() {
+		this.contextRunner
+			.withUserConfiguration(RefreshTokenProviderConfiguration.class,
+					ClientCredentialsProviderConfiguration.class)
+			.run(context -> assertThat(context.getBean(OAuth2HttpClientTransportCustomizer.class))
+				.extracting("authorizedClientManager.delegate.authorizedClientProvider.authorizedClientProviders")
+				.asInstanceOf(InstanceOfAssertFactories.LIST)
+				.singleElement()
+				.isInstanceOf(AuthorizationCodeOAuth2AuthorizedClientProvider.class));
 	}
 
 	@Test

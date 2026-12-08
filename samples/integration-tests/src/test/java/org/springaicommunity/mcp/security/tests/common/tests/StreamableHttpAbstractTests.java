@@ -65,8 +65,6 @@ public abstract class StreamableHttpAbstractTests {
 
 	public abstract McpClientTransport buildAuthorizationCodeTransport();
 
-	public abstract McpClientTransport buildHybridTransport();
-
 	public abstract McpClientTransport buildClientCredentialsTransport();
 
 	public abstract McpClientTransport buildTokenTransport(AtomicReference<String> currentToken);
@@ -219,41 +217,6 @@ public abstract class StreamableHttpAbstractTests {
 		catch (Exception e) {
 			fail(e);
 		}
-	}
-
-	@Test
-	@DisplayName("With hybrid, can use both client_credentials and authorization_code flows")
-	void whenHybridAndClientCredentialsCanCall() throws IOException {
-		// We need to create two clients because session binding is active,
-		// each transport session will be bound to a specific user (oauth2 client or
-		// end-user)
-		var authorizationCodeClient = McpClient.sync(buildHybridTransport())
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
-			.build();
-		var clientCredentialsClient = McpClient.sync(buildHybridTransport())
-			.transportContextProvider(new AuthenticationMcpTransportContextProvider())
-			.build();
-
-		inMemoryMcpClientRepository.addClient("test-client-hybrid", authorizationCodeClient);
-
-		var resp = clientCredentialsClient.callTool(McpSchema.CallToolRequest.builder().name("greeter").build());
-
-		assertThat(resp.content()).hasSize(1)
-			.first()
-			.asInstanceOf(type(McpSchema.TextContent.class))
-			.extracting(McpSchema.TextContent::text)
-			// the "sub" of the token used in the request is the client id, in
-			// client_credentials
-			.isEqualTo("Hello default-client");
-
-		ensureAuthServerLogin();
-		var callToolResponse = webClient
-			.getPage("http://127.0.0.1:" + port + "/tool/call?clientName=test-client-hybrid&toolName=greeter");
-		var contentAsString = callToolResponse.getWebResponse().getContentAsString();
-		// The "sub" of the token is "test-user" in authorization_code flow
-		assertThat(contentAsString)
-			.isEqualTo("Called [client: test-client-hybrid, tool: greeter], got response [Hello test-user]");
-
 	}
 
 	@Test

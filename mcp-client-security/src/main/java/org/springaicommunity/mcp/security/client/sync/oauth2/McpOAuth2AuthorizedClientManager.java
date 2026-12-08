@@ -22,18 +22,18 @@ import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2A
 import org.springframework.security.oauth2.client.OAuth2AuthorizeRequest;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClient;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientProviderBuilder;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedClientManager;
-import org.springframework.util.Assert;
 
 /**
  * An {@link OAuth2AuthorizedClientManager} for MCP clients that obtain tokens with the
  * {@code authorization_code} grant, for every protocol version, with {@code HttpClient}
- * and {@code WebClient} transports. Supports the {@code authorization_code} and
- * {@code refresh_token} grants.
+ * and {@code WebClient} transports. Supports the {@code authorization_code} grant, and
+ * the {@code refresh_token} grant when given a refresh token provider.
  * <p>
  * It delegates to an {@link AuthorizedClientServiceOAuth2AuthorizedClientManager}: tokens
  * are stored by principal name in the {@link OAuth2AuthorizedClientService}, so MCP
@@ -56,34 +56,34 @@ public final class McpOAuth2AuthorizedClientManager implements OAuth2AuthorizedC
 	private final AuthorizedClientServiceOAuth2AuthorizedClientManager delegate;
 
 	/**
-	 * Create a manager that uses Spring Security's default client for
-	 * {@code refresh_token} requests.
+	 * Create a manager that only supports the {@code authorization_code} grant: tokens
+	 * are not refreshed.
 	 * @param clientRegistrationRepository the client registrations
 	 * @param authorizedClientService where tokens are stored, by principal name
 	 */
 	public McpOAuth2AuthorizedClientManager(ClientRegistrationRepository clientRegistrationRepository,
 			OAuth2AuthorizedClientService authorizedClientService) {
-		this(clientRegistrationRepository, authorizedClientService, new RefreshTokenOAuth2AuthorizedClientProvider());
+		this(clientRegistrationRepository, authorizedClientService, null);
 	}
 
 	/**
-	 * Create a manager that uses the given provider for {@code refresh_token} requests.
+	 * Create a manager that supports the {@code authorization_code} grant, and the grants
+	 * of the given provider, usually a
+	 * {@link RefreshTokenOAuth2AuthorizedClientProvider}.
 	 * @param clientRegistrationRepository the client registrations
 	 * @param authorizedClientService where tokens are stored, by principal name
-	 * @param refreshTokenAuthorizedClientProvider the provider for {@code refresh_token}
-	 * requests
+	 * @param authorizedClientProvider an additional provider, may be {@code null}
 	 */
 	public McpOAuth2AuthorizedClientManager(ClientRegistrationRepository clientRegistrationRepository,
 			OAuth2AuthorizedClientService authorizedClientService,
-			RefreshTokenOAuth2AuthorizedClientProvider refreshTokenAuthorizedClientProvider) {
-		Assert.notNull(refreshTokenAuthorizedClientProvider, "refreshTokenAuthorizedClientProvider cannot be null");
-		var authorizedClientProvider = OAuth2AuthorizedClientProviderBuilder.builder()
-			.authorizationCode()
-			.provider(refreshTokenAuthorizedClientProvider)
-			.build();
+			@Nullable OAuth2AuthorizedClientProvider authorizedClientProvider) {
+		var builder = OAuth2AuthorizedClientProviderBuilder.builder().authorizationCode();
+		if (authorizedClientProvider != null) {
+			builder.provider(authorizedClientProvider);
+		}
 		this.delegate = new AuthorizedClientServiceOAuth2AuthorizedClientManager(clientRegistrationRepository,
 				authorizedClientService);
-		this.delegate.setAuthorizedClientProvider(authorizedClientProvider);
+		this.delegate.setAuthorizedClientProvider(builder.build());
 	}
 
 	@Override

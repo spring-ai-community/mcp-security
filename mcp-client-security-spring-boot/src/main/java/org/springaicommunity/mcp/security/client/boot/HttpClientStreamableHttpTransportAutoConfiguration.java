@@ -37,6 +37,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Conditional;
 import org.springframework.security.oauth2.client.ClientCredentialsOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
+import org.springframework.security.oauth2.client.OAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
@@ -67,8 +68,9 @@ import org.springframework.util.StringUtils;
  * <p>
  * Tokens are stored in the {@link OAuth2AuthorizedClientService}. User tokens are stored
  * by principal name, and are only obtained for authenticated users. The application's
- * {@link OAuth2AuthorizedClientManager} bean is not used. Refresh token requests use the
- * {@link RefreshTokenOAuth2AuthorizedClientProvider} bean, if there is one.
+ * {@link OAuth2AuthorizedClientManager} bean is not used. Tokens are refreshed with the
+ * {@link OAuth2AuthorizedClientProvider} bean, if there is exactly one, by default a
+ * {@link RefreshTokenOAuth2AuthorizedClientProvider}.
  * <p>
  * Only enabled for {@code SYNC} clients.
  * <p>
@@ -94,11 +96,10 @@ class HttpClientStreamableHttpTransportAutoConfiguration {
 	OAuth2HttpClientTransportCustomizer oauth2HttpClientTransportCustomizer(
 			ClientRegistrationRepository clientRegistrationRepository, McpOAuth2ClientManager mcpOAuth2ClientManager,
 			McpOAuth2ClientProperties properties, OAuth2AuthorizedClientService authorizedClientService,
-			ObjectProvider<RefreshTokenOAuth2AuthorizedClientProvider> refreshTokenAuthorizedClientProvider) {
+			ObjectProvider<OAuth2AuthorizedClientProvider> authorizedClientProvider) {
 		log.debug("Configuring OAuth2 transport customizer with client registration support");
 		var authorizedClientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository,
-				authorizedClientService,
-				refreshTokenAuthorizedClientProvider.getIfUnique(RefreshTokenOAuth2AuthorizedClientProvider::new));
+				authorizedClientService, authorizedClientProvider.getIfUnique());
 		var customizer = new OAuth2HttpClientTransportCustomizer(authorizedClientManager, clientRegistrationRepository,
 				mcpOAuth2ClientManager);
 		if (StringUtils.hasText(properties.getBaseUrl())) {
@@ -119,7 +120,7 @@ class HttpClientStreamableHttpTransportAutoConfiguration {
 	McpClientCustomizer<HttpClientStreamableHttpTransport.Builder> preRegisteredClientCustomizer(
 			ClientRegistrationRepository clientRegistrationRepository,
 			OAuth2ClientProperties clientRegistrationProperties, OAuth2AuthorizedClientService authorizedClientService,
-			ObjectProvider<RefreshTokenOAuth2AuthorizedClientProvider> refreshTokenAuthorizedClientProvider,
+			ObjectProvider<OAuth2AuthorizedClientProvider> authorizedClientProvider,
 			ObjectProvider<ClientCredentialsOAuth2AuthorizedClientProvider> clientCredentialsAuthorizedClientProvider,
 			ObjectProvider<OAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest>> clientCredentialsTokenResponseClient) {
 
@@ -142,8 +143,7 @@ class HttpClientStreamableHttpTransportAutoConfiguration {
 				}
 
 				var oAuth2AuthorizedClientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepository,
-						authorizedClientService, refreshTokenAuthorizedClientProvider
-							.getIfUnique(RefreshTokenOAuth2AuthorizedClientProvider::new));
+						authorizedClientService, authorizedClientProvider.getIfUnique());
 				var customizer = new OAuth2AuthorizationCodeSyncHttpRequestCustomizer(oAuth2AuthorizedClientManager,
 						clientRegistrationRepository, registrationId);
 				customizer.failOnMissingClientRegistration(true);

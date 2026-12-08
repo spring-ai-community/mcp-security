@@ -9,7 +9,6 @@ import org.junit.jupiter.api.Nested;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2AuthorizationCodeSyncHttpRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.webclient.McpOAuth2AuthorizationCodeExchangeFilterFunction;
 import org.springaicommunity.mcp.security.client.sync.oauth2.webclient.McpOAuth2ClientCredentialsExchangeFilterFunction;
-import org.springaicommunity.mcp.security.client.sync.oauth2.webclient.McpOAuth2HybridExchangeFilterFunction;
 import org.springaicommunity.mcp.security.tests.McpClientConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.McpServerConfiguration;
@@ -28,7 +27,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Import;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
-import org.springframework.security.oauth2.client.AuthorizedClientServiceOAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
 import org.springframework.test.context.ActiveProfiles;
@@ -65,18 +63,6 @@ class StreamableHttpWebClientTests extends StreamableHttpAbstractTests {
 		var clientBuilder = webClientBuilder.clone()
 			.baseUrl(mcpServerUrl)
 			.filter(new McpOAuth2AuthorizationCodeExchangeFilterFunction(clientManager, "authserver"));
-
-		return WebClientStreamableHttpTransport.builder(clientBuilder).jsonMapper(jsonMapper).build();
-	}
-
-	@Override
-	public McpClientTransport buildHybridTransport() {
-		var clientBuilder = webClientBuilder.clone()
-			.baseUrl(mcpServerUrl)
-			.filter(new McpOAuth2HybridExchangeFilterFunction(clientManager,
-					new AuthorizedClientServiceOAuth2AuthorizedClientManager(clientRegistrationRepository,
-							authorizedClientService),
-					"authserver", "authserver-client-credentials"));
 
 		return WebClientStreamableHttpTransport.builder(clientBuilder).jsonMapper(jsonMapper).build();
 	}

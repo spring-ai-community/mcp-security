@@ -42,6 +42,8 @@ import org.springframework.security.config.annotation.web.configuration.EnableWe
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
 
+import static org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer.mcpClientOAuth2;
+
 /**
  * @author Daniel Garnier-Moiroux
  */
@@ -60,7 +62,7 @@ public class McpClientConfiguration {
 	@Bean
 	SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 		return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
-			.oauth2Client(Customizer.withDefaults())
+			.with(mcpClientOAuth2(), Customizer.withDefaults())
 			// A user per session, MCP clients do not get tokens for anonymous users
 			.addFilterBefore(new DemoUserFilter(), AnonymousAuthenticationFilter.class)
 			.build();

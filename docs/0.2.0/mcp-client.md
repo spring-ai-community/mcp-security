@@ -9,7 +9,7 @@ WebClient-based clients (from `spring-ai-starter-mcp-client-webflux`).
 
 Key features:
 
-- OAuth2 `authorization_code`, `client_credentials`, and hybrid flows
+- OAuth2 `authorization_code` and `client_credentials` flows
 - Dynamic Client Registration (DCR) with automatic MCP server metadata discovery
 - Client ID Metadata Document (CIMD): alternative to DCR where the client hosts its own metadata document
 - Scope step-up: automatic re-authorization when the MCP server requires additional scopes
@@ -123,18 +123,13 @@ implementation("org.springaicommunity:mcp-client-security:0.2.0")
 
 ## Authorization flows
 
-For MCP clients, there are three flows available for obtaining tokens:
+For MCP clients, there are two flows available for obtaining tokens:
 
 - `authorization_code`-based flows. This is the flow that the MCP spec illustrates.
   A user is present, and the MCP client makes HTTP requests using a bearer token on behalf of that user.
 - `client_credentials`-based flows. This is not detailed in the spec, but compatible.
   Client credentials is for machine-to-machine use-cases, where there is no human in the loop.
   The MCP client makes HTTP requests with a token for itself.
-- Hybrid flows. In some use-cases, the user might not be present for some MCP client calls, such
-  as `initialize` or `tools/list`.
-  In that case, the MCP client makes calls with `client_credentials` tokens representing the client itself.
-  But the user may be present for `tools/call`, and in that case, the client will use an `authorization_code` token
-  representing the user.
 
 🤔 Which flow should I use?
 
@@ -144,8 +139,8 @@ For MCP clients, there are three flows available for obtaining tokens:
   use the `client_credentials` flow.
 - If there are user-level permissions, AND you configure your MCP clients using Spring Boot properties (such as
   `spring.ai.mcp.client.streamable-http.connections.<server-name>.url=<server-url>`), then, on application startup,
-  Spring AI will try to list the tools. And startup happens without a user present. In that specific case, use a hybrid
-  flow.
+  Spring AI will try to initialize the clients, without a user present. Turn this off with
+  `spring.ai.mcp.client.initialized=false`, and use the `authorization_code` flow.
 
 ## Users and token storage
 
@@ -156,7 +151,7 @@ request is made. This applies to every protocol version, legacy (`2025-11-25` an
 - `AuthenticationMcpTransportContextProvider` captures the current `Authentication` and, during a servlet request,
   the base URL of the request, in an `McpOAuth2ClientContext` record. It does not capture the servlet request.
 - When there is no user, or the user is anonymous, nothing is captured. `authorization_code` customizers and filters
-  send the request without a token, and hybrid ones use `client_credentials`. A resulting HTTP 401 reaches the
+  send the request without a token. A resulting HTTP 401 reaches the
   caller: no client is registered, and the user is not redirected to the authorization server. Anonymous users all
   share the same principal name, so they would share the same tokens.
 - Tokens are stored by principal name, in the `OAuth2AuthorizedClientService`, through an
@@ -183,7 +178,7 @@ var clientManager = new McpOAuth2AuthorizedClientManager(clientRegistrationRepos
 
 The `refreshTokenProvider` is a `RefreshTokenOAuth2AuthorizedClientProvider` that adds the `resource=` parameter to
 refresh token requests, see [Refresh tokens and client credentials](#refresh-tokens-and-client-credentials). It is
-optional: without it, use the two-argument constructor. Do not expose the manager as a bean: any `OAuth2AuthorizedClientManager` bean replaces the
+optional: without it, use the two-argument constructor, and tokens are not refreshed. Do not expose the manager as a bean: any `OAuth2AuthorizedClientManager` bean replaces the
 one Spring Security creates for the rest of the application.
 
 ⚠️ Do not use Spring Security's default `OAuth2AuthorizedClientManager`, a `DefaultOAuth2AuthorizedClientManager`: it
@@ -416,7 +411,8 @@ The refresh token provider uses your `OAuth2AccessTokenResponseClient<OAuth2Refr
 define one. It backs off if you define any `OAuth2AuthorizedClientProvider` bean, and the client credentials response
 client backs off if you define your own, or a `ClientCredentialsOAuth2AuthorizedClientProvider` bean. In that case,
 configure the response client on your provider with `McpResourceParametersConverter`, as shown below. The MCP
-transports refresh tokens with your `RefreshTokenOAuth2AuthorizedClientProvider` bean, if you define one.
+transports pass the `OAuth2AuthorizedClientProvider` bean to the `McpOAuth2AuthorizedClientManager` if there is exactly
+one, by default the refresh token provider. Otherwise, they do not refresh tokens.
 
 Without Spring Boot, define the beans yourself:
 
@@ -464,8 +460,7 @@ OAuth2AuthorizedClientManager authorizedClientManager(McpClientRegistrationRepos
 
 ### Client credentials with `AuthorizedClientServiceOAuth2AuthorizedClientManager`
 
-`OAuth2ClientCredentialsSyncHttpRequestCustomizer`, `OAuth2HybridSyncHttpRequestCustomizer` and
-`McpOAuth2HybridExchangeFilterFunction` obtain `client_credentials` tokens through an
+`OAuth2ClientCredentialsSyncHttpRequestCustomizer` obtains `client_credentials` tokens through an
 `AuthorizedClientServiceOAuth2AuthorizedClientManager` that you create yourself, even with Spring Boot. Its default
 provider does not use the `OAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest>` bean, so token
 requests do not carry `resource=` unless you configure the provider:
@@ -617,7 +612,6 @@ request customizers directly:
 
 - `OAuth2AuthorizationCodeSyncHttpRequestCustomizer` (user-level tokens)
 - `OAuth2ClientCredentialsSyncHttpRequestCustomizer` (machine-to-machine)
-- `OAuth2HybridSyncHttpRequestCustomizer` (both)
 
 All request customizers rely on authentication data passed through `McpTransportContext`.
 When not using the Boot auto-configuration, you need to add an `AuthenticationMcpTransportContextProvider`:
@@ -711,7 +705,6 @@ implementations:
 
 - `McpOAuth2AuthorizationCodeExchangeFilterFunction` (preferred)
 - `McpOAuth2ClientCredentialsExchangeFilterFunction` (machine-to-machine)
-- `McpOAuth2HybridExchangeFilterFunction` (last resort)
 
 All these filter functions rely on authentication data passed through `McpTransportContext`.
 When not using the Boot auto-configuration, you need to add an `AuthenticationMcpTransportContextProvider`:

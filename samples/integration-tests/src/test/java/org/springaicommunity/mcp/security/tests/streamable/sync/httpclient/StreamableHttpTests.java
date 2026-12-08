@@ -11,7 +11,6 @@ import org.junit.jupiter.api.Nested;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2AuthorizationCodeSyncHttpRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2ClientCredentialsSyncHttpRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HttpClientTransportCustomizer;
-import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HybridSyncHttpRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.tests.McpClientConfiguration;
 import org.springaicommunity.mcp.security.tests.common.configuration.AuthorizationServerConfiguration;
@@ -87,21 +86,6 @@ class StreamableHttpTests extends StreamableHttpAbstractTests {
 			.jsonMapper(jsonMapper)
 			.httpRequestCustomizer(requestCustomizer)
 			.build();
-	}
-
-	@Override
-	public HttpClientStreamableHttpTransport buildHybridTransport() {
-		var requestCustomizer = new OAuth2HybridSyncHttpRequestCustomizer(clientManager,
-				new AuthorizedClientServiceOAuth2AuthorizedClientManager(clientRegistrationRepository,
-						authorizedClientService),
-				"authserver", "authserver-client-credentials");
-
-		var transport = HttpClientStreamableHttpTransport.builder(mcpServerUrl)
-			.clientBuilder(HttpClient.newBuilder())
-			.jsonMapper(jsonMapper)
-			.httpRequestCustomizer(requestCustomizer)
-			.build();
-		return transport;
 	}
 
 	@Override
