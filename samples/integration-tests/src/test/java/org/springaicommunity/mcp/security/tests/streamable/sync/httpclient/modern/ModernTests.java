@@ -28,7 +28,6 @@ import org.htmlunit.util.WebConnectionWrapper;
 import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
@@ -345,8 +344,7 @@ class ModernTests {
 	}
 
 	@Test
-	@DisplayName("When the MCP server rejects every access token, the user authorizes again only once")
-	@Disabled("enable when implementing https://github.com/spring-ai-community/mcp-security/issues/143")
+	@DisplayName("When the MCP server rejects every access token, the user stops authorizing after 3 authorizations")
 	void allAccessTokensRejected() throws IOException {
 		var registrationId = UUID.randomUUID().toString();
 		ensureAuthServerLogin();
@@ -364,14 +362,15 @@ class ModernTests {
 			.isEqualTo("Called [client: modern-reject-all, tool: greeter], got response [Hello test-user]");
 		assertThat(authorizationRequests).hasSize(1);
 
+		authorizationRequests.clear();
 		rejectAllAccessTokens();
 		// Without a guard, the client app and the authorization server redirect the
 		// browser to each other, until recordAuthorizationRequests() fails
 		response = this.webClient.getPage(toolCallUrl);
 
-		// On the first 401 the client cannot tell this from a revoked token, see
-		// revokedAccessToken(): the user authorizes again once. The new token is
-		// rejected too, the error reaches the caller.
+		// On a 401 the client cannot tell this from a revoked token, see
+		// revokedAccessToken(): the user authorizes again. The first authorization
+		// was less than 60 seconds ago, so after 2 more the error reaches the caller.
 		assertThat(authorizationRequests).hasSize(2);
 		assertThat(response.getWebResponse().getStatusCode()).isEqualTo(500);
 	}

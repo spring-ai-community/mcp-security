@@ -588,6 +588,39 @@ http.with(McpClientOAuth2Configurer.mcpClientOAuth2(), mcp -> mcp.issParameterVa
 
 Only the `query` response mode is supported: the `iss` parameter is read from the query string of the redirect URI.
 
+## Authorization loops
+
+When the user authorizes but the MCP request still requires authorization, for example because the token is not
+stored where the MCP client looks for it, the user would be redirected to the authorization server again and again.
+`McpClientOAuth2Configurer` stops after 3 authorizations of the same client registration, each within 60 seconds of
+the previous one. The next attempt fails with an `OAuth2AuthorizationException`, and the user gets an HTTP 500 error.
+Change the limit with:
+
+```java
+http.with(McpClientOAuth2Configurer.mcpClientOAuth2(), mcp -> mcp.maxAuthorizationAttempts(5));
+```
+
+Remove the limit with `mcp.maxAuthorizationAttempts(null)`. The attempts are then not counted, and nothing is stored in
+the session.
+
+Change the window with an `ObjectPostProcessor`:
+
+```java
+http.with(McpClientOAuth2Configurer.mcpClientOAuth2(), mcp -> mcp
+    .withObjectPostProcessor(new ObjectPostProcessor<AuthorizationAttemptsFilter>() {
+        @Override
+        public <O extends AuthorizationAttemptsFilter> O postProcess(O filter) {
+            filter.setWindow(Duration.ofMinutes(5));
+            return filter;
+        }
+    }));
+```
+
+The number of attempts is stored in the HTTP session. With Spring Session and the default JDK serialization, nothing
+needs to be configured. When sessions are serialized to JSON with Spring Security's `SecurityJacksonModules`, allow
+the attempts type in the `BasicPolymorphicTypeValidator.Builder`, with
+`allowIfSubType(AuthorizationAttemptsFilter.class.getName())`. Otherwise, the session cannot be read back.
+
 ## Use with `spring-ai-starter-mcp-client` (HttpClient-based)
 
 When using `spring-ai-starter-mcp-client`, the underlying MCP client transport is based on the JDK's
