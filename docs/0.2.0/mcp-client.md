@@ -205,29 +205,52 @@ visit.
 ### Anonymous users (demos only)
 
 MCP clients do not obtain `authorization_code` tokens for anonymous users. For demos, where users do not log in, you
-can give each HTTP session its own user, with a filter that runs before Spring Security's
-`AnonymousAuthenticationFilter`:
+can log each visitor in as a new user, saved in the HTTP session like a regular login, with a filter that runs before
+Spring Security's `AnonymousAuthenticationFilter`:
 
 ```java
-class DemoUserFilter extends AnonymousAuthenticationFilter {
+class DemoUserFilter extends OncePerRequestFilter {
 
-    private static final String USERNAME_ATTRIBUTE = DemoUserFilter.class.getName() + ".USERNAME";
+    private final SecurityContextHolderStrategy securityContextHolderStrategy = SecurityContextHolder
+        .getContextHolderStrategy();
 
-    DemoUserFilter() {
-        super(DemoUserFilter.class.getName());
+    private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
+
+    @Override
+    protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+            throws ServletException, IOException {
+        if (this.securityContextHolderStrategy.getContext().getAuthentication() == null) {
+            var context = this.securityContextHolderStrategy.createEmptyContext();
+            context.setAuthentication(new DemoUserAuthenticationToken("demo-user-" + UUID.randomUUID()));
+            this.securityContextHolderStrategy.setContext(context);
+            this.securityContextRepository.saveContext(context, request, response);
+        }
+        chain.doFilter(request, response);
     }
 
-    // Only called when there is no authentication in the security context
-    @Override
-    protected Authentication createAuthentication(HttpServletRequest request) {
-        var session = request.getSession();
-        var username = (String) session.getAttribute(USERNAME_ATTRIBUTE);
-        if (username == null) {
-            username = "demo-user-" + UUID.randomUUID();
-            session.setAttribute(USERNAME_ATTRIBUTE, username);
+    /**
+     * A demo user, authenticated with no credentials.
+     */
+    static final class DemoUserAuthenticationToken extends AbstractAuthenticationToken {
+
+        private final String username;
+
+        DemoUserAuthenticationToken(String username) {
+            super(AuthorityUtils.createAuthorityList("ROLE_USER"));
+            this.username = username;
+            setAuthenticated(true);
         }
-        return UsernamePasswordAuthenticationToken.authenticated(username, null,
-                AuthorityUtils.createAuthorityList("ROLE_USER"));
+
+        @Override
+        public Object getCredentials() {
+            return "";
+        }
+
+        @Override
+        public Object getPrincipal() {
+            return this.username;
+        }
+
     }
 
 }

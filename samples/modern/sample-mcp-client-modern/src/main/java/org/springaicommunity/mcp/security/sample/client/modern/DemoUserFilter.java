@@ -16,20 +16,28 @@
 
 package org.springaicommunity.mcp.security.sample.client.modern;
 
+import java.io.IOException;
 import java.util.UUID;
 
+import jakarta.servlet.FilterChain;
+import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
 
-import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
-import org.springframework.security.core.Authentication;
+import org.springframework.security.authentication.AbstractAuthenticationToken;
 import org.springframework.security.core.authority.AuthorityUtils;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.core.context.SecurityContextHolderStrategy;
 import org.springframework.security.web.authentication.AnonymousAuthenticationFilter;
+import org.springframework.security.web.context.HttpSessionSecurityContextRepository;
+import org.springframework.security.web.context.SecurityContextRepository;
+import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
- * FOR DEMOS ONLY. Gives each HTTP session its own user, with a random name, so that MCP
+ * FOR DEMOS ONLY. Logs each visitor in as a new user, with a random name, so that MCP
  * clients obtain tokens without the user logging in. MCP clients do not obtain tokens for
- * anonymous users. Requests with {@code anonymous=true} in the query string stay
- * anonymous.
+ * anonymous users. The user is saved in the HTTP session, like a regular login. Requests
+ * with {@code anonymous=true} in the query string are anonymous.
  * <p>
  * The user is NOT anonymous: every visitor passes {@code authenticated()} authorization
  * rules. Register it before Spring Security's {@link AnonymousAuthenticationFilter}:
@@ -40,34 +48,54 @@ import org.springframework.security.web.authentication.AnonymousAuthenticationFi
  *
  * @author Daniel Garnier-Moiroux
  */
-class DemoUserFilter extends AnonymousAuthenticationFilter {
-
-	private static final String USERNAME_ATTRIBUTE = DemoUserFilter.class.getName() + ".USERNAME";
+class DemoUserFilter extends OncePerRequestFilter {
 
 	private static final String ANONYMOUS_PARAMETER = "anonymous";
 
-	DemoUserFilter() {
-		super(DemoUserFilter.class.getName());
+	private final SecurityContextHolderStrategy securityContextHolderStrategy = SecurityContextHolder
+		.getContextHolderStrategy();
+
+	private final SecurityContextRepository securityContextRepository = new HttpSessionSecurityContextRepository();
+
+	@Override
+	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain chain)
+			throws ServletException, IOException {
+		if ("true".equals(request.getParameter(ANONYMOUS_PARAMETER))) {
+			// Not saved: only this request is anonymous
+			this.securityContextHolderStrategy.clearContext();
+		}
+		else if (this.securityContextHolderStrategy.getContext().getAuthentication() == null) {
+			var context = this.securityContextHolderStrategy.createEmptyContext();
+			context.setAuthentication(new DemoUserAuthenticationToken("demo-user-" + UUID.randomUUID()));
+			this.securityContextHolderStrategy.setContext(context);
+			this.securityContextRepository.saveContext(context, request, response);
+		}
+		chain.doFilter(request, response);
 	}
 
 	/**
-	 * Only called when there is no authentication in the security context. The security
-	 * context is resolved lazily: the session is only created when the security context
-	 * is read.
+	 * A demo user, authenticated with no credentials.
 	 */
-	@Override
-	protected Authentication createAuthentication(HttpServletRequest request) {
-		if ("true".equals(request.getParameter(ANONYMOUS_PARAMETER))) {
-			return super.createAuthentication(request);
+	static final class DemoUserAuthenticationToken extends AbstractAuthenticationToken {
+
+		private final String username;
+
+		DemoUserAuthenticationToken(String username) {
+			super(AuthorityUtils.createAuthorityList("ROLE_USER"));
+			this.username = username;
+			setAuthenticated(true);
 		}
-		var session = request.getSession();
-		var username = (String) session.getAttribute(USERNAME_ATTRIBUTE);
-		if (username == null) {
-			username = "demo-user-" + UUID.randomUUID();
-			session.setAttribute(USERNAME_ATTRIBUTE, username);
+
+		@Override
+		public Object getCredentials() {
+			return "";
 		}
-		return UsernamePasswordAuthenticationToken.authenticated(username, null,
-				AuthorityUtils.createAuthorityList("ROLE_USER"));
+
+		@Override
+		public Object getPrincipal() {
+			return this.username;
+		}
+
 	}
 
 }
