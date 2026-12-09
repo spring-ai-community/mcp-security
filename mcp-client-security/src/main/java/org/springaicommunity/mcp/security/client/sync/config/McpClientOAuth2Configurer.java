@@ -17,10 +17,12 @@
 package org.springaicommunity.mcp.security.client.sync.config;
 
 import java.util.Map;
+import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springaicommunity.mcp.security.client.sync.oauth2.AuthorizationAttemptsFilter;
 import org.springaicommunity.mcp.security.client.sync.oauth2.IssuerValidatingAuthorizationCodeAuthenticationProvider;
 import org.springaicommunity.mcp.security.client.sync.oauth2.McpResourceAuthorizationRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.McpResourceParametersConverter;
@@ -33,6 +35,7 @@ import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.ResolvableType;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.oauth2.client.OAuth2ClientConfigurer;
@@ -75,6 +78,10 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 
 	private static final Logger log = LoggerFactory.getLogger(McpClientOAuth2Configurer.class);
 
+	private static final int DEFAULT_MAX_AUTHORIZATION_ATTEMPTS = 3;
+
+	private static final int UNSET_MAX_AUTHORIZATION_ATTEMPTS = -1;
+
 	// Settings are null until set, so that setBuilder can tell which ones were set before
 	// the customizer beans run.
 
@@ -85,6 +92,9 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 	private @Nullable String baseUrl;
 
 	private @Nullable Boolean issParameterValidation;
+
+	// null means uncapped, so "not set" needs its own value
+	private @Nullable Integer maxAuthorizationAttempts = UNSET_MAX_AUTHORIZATION_ATTEMPTS;
 
 	/**
 	 * Apply the {@code Customizer<McpClientOAuth2Configurer>} beans.
@@ -103,6 +113,7 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 		var cimdEnabled = this.cimdEnabled;
 		var baseUrl = this.baseUrl;
 		var issParameterValidation = this.issParameterValidation;
+		var maxAuthorizationAttempts = this.maxAuthorizationAttempts;
 
 		var customizerType = ResolvableType.forClassWithGenerics(Customizer.class, McpClientOAuth2Configurer.class);
 		context.<Customizer<McpClientOAuth2Configurer>>getBeanProvider(customizerType)
@@ -120,6 +131,9 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 		}
 		if (issParameterValidation != null) {
 			this.issParameterValidation = issParameterValidation;
+		}
+		if (!Objects.equals(maxAuthorizationAttempts, UNSET_MAX_AUTHORIZATION_ATTEMPTS)) {
+			this.maxAuthorizationAttempts = maxAuthorizationAttempts;
 		}
 	}
 
@@ -163,6 +177,16 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 				this.oauth2ClientCustomizer.customize(oauth2Client);
 			}
 		});
+
+		Integer maxAuthorizationAttempts = this.maxAuthorizationAttempts;
+		if (Objects.equals(maxAuthorizationAttempts, UNSET_MAX_AUTHORIZATION_ATTEMPTS)) {
+			maxAuthorizationAttempts = DEFAULT_MAX_AUTHORIZATION_ATTEMPTS;
+		}
+		if (maxAuthorizationAttempts != null) {
+			var authorizationAttemptsFilter = new AuthorizationAttemptsFilter(maxAuthorizationAttempts);
+			http.addFilterAfter(postProcess(authorizationAttemptsFilter),
+					OAuth2AuthorizationRequestRedirectFilter.class);
+		}
 
 		if (!Boolean.FALSE.equals(this.cimdEnabled)) {
 			var cimdEndpointFilter = new OAuth2CimdEndpointFilter();
@@ -234,6 +258,26 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 	 */
 	public McpClientOAuth2Configurer issParameterValidation(boolean issParameterValidation) {
 		this.issParameterValidation = issParameterValidation;
+		return this;
+	}
+
+	/**
+	 * Set the maximum number of authorizations of a client registration within a short
+	 * window, to prevent authorization loops. Defaults to 3. Other settings of the
+	 * {@link AuthorizationAttemptsFilter} can be changed with an
+	 * {@link ObjectPostProcessor}, see {@link #withObjectPostProcessor}.
+	 * <p>
+	 * {@code null} removes the limit: the {@link AuthorizationAttemptsFilter} is not
+	 * added.
+	 * @param maxAuthorizationAttempts the maximum number of authorizations, at least 1,
+	 * or {@code null} for no limit
+	 * @return The {@link McpClientOAuth2Configurer} for further configuration
+	 * @see AuthorizationAttemptsFilter
+	 */
+	public McpClientOAuth2Configurer maxAuthorizationAttempts(@Nullable Integer maxAuthorizationAttempts) {
+		Assert.isTrue(maxAuthorizationAttempts == null || maxAuthorizationAttempts > 0,
+				"maxAuthorizationAttempts must be greater than 0");
+		this.maxAuthorizationAttempts = maxAuthorizationAttempts;
 		return this;
 	}
 
