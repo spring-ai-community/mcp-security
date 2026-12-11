@@ -23,6 +23,7 @@ import jakarta.servlet.Filter;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.client.sync.oauth2.AuthorizationAttemptsFilter;
+import org.springaicommunity.mcp.security.client.sync.oauth2.ScopeStepUpAuthorizationRequiredException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
 
 import org.springframework.beans.factory.annotation.Autowired;
@@ -81,6 +82,14 @@ class McpClientOAuth2ConfigurerAuthorizationAttemptsTests {
 		}
 
 		@Test
+		void keepsAuthorizingOnScopeStepUps() throws Exception {
+			var mvc = buildMvc(this.context, new ScopeStepUpAuthorizationRequiredException("advertised"));
+			for (int i = 0; i < 5; i++) {
+				assertRedirectsToAuthorizationServer(mvc);
+			}
+		}
+
+		@Test
 		void filterIsPostProcessedAndComesAfterRedirectFilter() {
 			List<Filter> filters = this.securityFilterChain.getFilters();
 			var redirectFilter = filterOfType(filters, OAuth2AuthorizationRequestRedirectFilter.class);
@@ -123,9 +132,13 @@ class McpClientOAuth2ConfigurerAuthorizationAttemptsTests {
 	}
 
 	private static MockMvc buildMvc(WebApplicationContext context) {
+		return buildMvc(context, new ClientAuthorizationRequiredException("advertised"));
+	}
+
+	private static MockMvc buildMvc(WebApplicationContext context, ClientAuthorizationRequiredException exception) {
 		// Like an MCP client called from a controller, without a valid token
 		Filter authorizationRequired = (request, response, chain) -> {
-			throw new ClientAuthorizationRequiredException("advertised");
+			throw exception;
 		};
 		return MockMvcBuilders.webAppContextSetup(context)
 			.addFilters(context.getBean("springSecurityFilterChain", Filter.class), authorizationRequired)
