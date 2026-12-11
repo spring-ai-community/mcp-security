@@ -263,9 +263,9 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 
 	/**
 	 * Set the maximum number of authorizations of a client registration within a short
-	 * window, to prevent authorization loops. Defaults to 3. Other settings of the
-	 * {@link AuthorizationAttemptsFilter} can be changed with an
-	 * {@link ObjectPostProcessor}, see {@link #withObjectPostProcessor}.
+	 * window, to prevent authorization loops. Defaults to 3. Scope step-ups are not
+	 * counted. Other settings of the {@link AuthorizationAttemptsFilter} can be changed
+	 * with an {@link ObjectPostProcessor}, see {@link #withObjectPostProcessor}.
 	 * <p>
 	 * {@code null} removes the limit: the {@link AuthorizationAttemptsFilter} is not
 	 * added.

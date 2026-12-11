@@ -99,6 +99,20 @@ class AuthorizationAttemptsFilterTests {
 	}
 
 	@Test
+	void scopeStepUpsAreNotCounted() {
+		authorize("first");
+		authorize("first");
+		for (int i = 0; i < 5; i++) {
+			stepUp("first");
+		}
+		authorize("first");
+
+		assertThatExceptionOfType(OAuth2AuthorizationException.class).isThrownBy(() -> doFilter("first"));
+		// Cannot loop, so not blocked either
+		stepUp("first");
+	}
+
+	@Test
 	void findsWrappedException() {
 		FilterChain chain = (request, response) -> {
 			throw new ServletException(new RuntimeException(new ClientAuthorizationRequiredException("first")));
@@ -127,6 +141,13 @@ class AuthorizationAttemptsFilterTests {
 	private void authorize(String registrationId) {
 		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
 			.isThrownBy(() -> doFilter(registrationId));
+	}
+
+	private void stepUp(String registrationId) {
+		assertThatExceptionOfType(ScopeStepUpAuthorizationRequiredException.class)
+			.isThrownBy(() -> doFilter((request, response) -> {
+				throw new ScopeStepUpAuthorizationRequiredException(registrationId);
+			}));
 	}
 
 	private void doFilter(String registrationId) throws Exception {

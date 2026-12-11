@@ -25,6 +25,7 @@ import io.modelcontextprotocol.client.transport.HttpRequestSnapshot;
 import io.modelcontextprotocol.common.McpTransportContext;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
+import org.springaicommunity.mcp.security.client.sync.oauth2.ScopeStepUpAuthorizationRequiredException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd.CimdNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientAlreadyExistsException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrNotSupportedException;
@@ -161,7 +162,7 @@ class OAuth2SyncAuthorizationErrorHandlerTests {
 	void forbiddenUpdatesScopesAndRequiresAuthorization() {
 		when(this.clientManager.updateScopes(REGISTRATION_ID, INSUFFICIENT_SCOPE_HEADER)).thenReturn(true);
 
-		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
+		assertThatExceptionOfType(ScopeStepUpAuthorizationRequiredException.class)
 			.isThrownBy(() -> this.handler.handle(this.request, response(403, INSUFFICIENT_SCOPE_HEADER),
 					McpTransportContext.EMPTY))
 			.satisfies(ex -> assertThat(ex.getClientRegistrationId()).isEqualTo(REGISTRATION_ID));

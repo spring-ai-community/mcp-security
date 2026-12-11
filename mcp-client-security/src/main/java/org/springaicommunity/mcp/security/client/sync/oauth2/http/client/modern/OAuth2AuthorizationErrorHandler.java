@@ -25,6 +25,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
+import org.springaicommunity.mcp.security.client.sync.oauth2.ScopeStepUpAuthorizationRequiredException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientAlreadyExistsException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientRegistrationNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
@@ -45,8 +46,8 @@ import org.springframework.util.Assert;
  * when the manager does not support the authorization server, or when the base URL cannot
  * be resolved, it returns {@code false}.</li>
  * <li>On a {@code 403} with {@code insufficient_scope}, it adds the scopes to the
- * registration, then throws {@link ClientAuthorizationRequiredException}. Without new
- * scopes, it returns {@code false}.</li>
+ * registration, then throws {@link ScopeStepUpAuthorizationRequiredException}. Without
+ * new scopes, it returns {@code false}.</li>
  * </ul>
  * {@link ClientAuthorizationRequiredException} reaches the caller of the MCP client
  * unwrapped. When the handler returns {@code false}, the request fails with the
@@ -158,7 +159,7 @@ public class OAuth2AuthorizationErrorHandler implements McpHttpAuthorizationErro
 		log.debug("Handling 403 for client [{}]", this.registrationId);
 		if (this.clientManager.updateScopes(this.registrationId, wwwAuthenticateHeader)) {
 			log.debug("Client [{}] scopes updated, the user must authorize it again", this.registrationId);
-			throw new ClientAuthorizationRequiredException(this.registrationId);
+			throw new ScopeStepUpAuthorizationRequiredException(this.registrationId);
 		}
 		return false;
 	}

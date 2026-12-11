@@ -44,9 +44,11 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * {@link OAuth2AuthorizationRequestRedirectFilter}.
  * <p>
  * Each {@link ClientAuthorizationRequiredException} is counted in the session, per client
- * registration. When the previous one is older than the window, the count starts again.
- * When the count reaches the maximum, an {@link OAuth2AuthorizationException} is thrown
- * instead, and the user is not sent to the authorization server.
+ * registration. When the previous one is older than the window, the count starts again. A
+ * {@link ScopeStepUpAuthorizationRequiredException} is not counted: it is only thrown
+ * when new scopes were added to the registration, so it cannot loop. When the count
+ * reaches the maximum, an {@link OAuth2AuthorizationException} is thrown instead, and the
+ * user is not sent to the authorization server.
  * <p>
  * The session attributes are {@link Serializable}. When sessions are serialized with
  * Jackson, allow the types whose name starts with the name of this class.
@@ -90,7 +92,9 @@ public final class AuthorizationAttemptsFilter extends OncePerRequestFilter {
 			ClientAuthorizationRequiredException authzEx = (ClientAuthorizationRequiredException) this.throwableAnalyzer
 				.getFirstThrowableOfType(ClientAuthorizationRequiredException.class,
 						this.throwableAnalyzer.determineCauseChain(ex));
-			if (authzEx == null) {
+			if (authzEx == null || authzEx instanceof ScopeStepUpAuthorizationRequiredException) {
+				// scope-step up are not counted, as a server may require different scopes
+				// for different tools.
 				throw ex;
 			}
 			countAttempt(request, authzEx.getClientRegistrationId());

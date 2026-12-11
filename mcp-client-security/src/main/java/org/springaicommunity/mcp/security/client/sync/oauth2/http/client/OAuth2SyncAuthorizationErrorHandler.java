@@ -24,6 +24,7 @@ import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.McpOAuth2ClientContext;
+import org.springaicommunity.mcp.security.client.sync.oauth2.ScopeStepUpAuthorizationRequiredException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientAlreadyExistsException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.ClientRegistrationNotSupportedException;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
@@ -47,7 +48,7 @@ import org.springframework.util.Assert;
  * again. Without an authenticated user, there is no {@link McpOAuth2ClientContext}: the
  * user cannot get a token, and the handler does not handle the 401. On a 403 Forbidden
  * response with an {@code insufficient_scope} error, it updates the client registration
- * with the required scopes.
+ * with the required scopes, and throws {@link ScopeStepUpAuthorizationRequiredException}.
  *
  * <p>
  * This performs blocking operations. It should be wrapped in a {@code Mono} subscribed on
@@ -150,7 +151,7 @@ public class OAuth2SyncAuthorizationErrorHandler implements McpHttpClientTranspo
 		if (this.mcpOAuth2ClientManager.updateScopes(this.registrationId, wwwAuthenticateHeader)) {
 			log.debug("Client [{}] scopes updated, triggering re-authorization", this.registrationId);
 			// client changed, retry
-			throw new ClientAuthorizationRequiredException(this.registrationId);
+			throw new ScopeStepUpAuthorizationRequiredException(this.registrationId);
 		}
 	}
 

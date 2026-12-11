@@ -594,6 +594,10 @@ When the user authorizes but the MCP request still requires authorization, for e
 stored where the MCP client looks for it, the user would be redirected to the authorization server again and again.
 `McpClientOAuth2Configurer` stops after 3 authorizations of the same client registration, each within 60 seconds of
 the previous one. The next attempt fails with an `OAuth2AuthorizationException`, and the user gets an HTTP 500 error.
+Scope step-ups, when the MCP server answers with an `insufficient_scope` error and new scopes are added to the client
+registration, are not counted.
+Every request that needs authorization counts, even when several are sent in parallel: a page that calls 3 MCP-backed
+endpoints at once, before the user has authorized, uses up the 3 attempts.
 Change the limit with:
 
 ```java
