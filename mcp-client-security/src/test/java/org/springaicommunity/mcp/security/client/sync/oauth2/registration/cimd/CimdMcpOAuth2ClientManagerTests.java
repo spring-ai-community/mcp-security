@@ -158,6 +158,43 @@ class CimdMcpOAuth2ClientManagerTests {
 		}
 
 		@Test
+		void throwsWhenRegistrationAlreadyExistsAndMetadataCannotBeRead() {
+			repository.save(CLIENT_REGISTRATION, RESOURCE_ID);
+			when(discovery.getMcpMetadata(eq(MCP_SERVER_URL), any()))
+				.thenThrow(new RuntimeException("Connection refused"));
+
+			assertThatThrownBy(
+					() -> manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL))
+				.isInstanceOf(ClientAlreadyExistsException.class)
+				.hasMessageContaining(REGISTRATION_ID);
+		}
+
+		@Test
+		void throwsWhenMetadataCannotBeRead() {
+			when(discovery.getMcpMetadata(eq(MCP_SERVER_URL), any()))
+				.thenThrow(new IllegalStateException("Could not find protected resource metadata"));
+
+			assertThatThrownBy(
+					() -> manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL))
+				.isInstanceOf(IllegalStateException.class)
+				.hasMessage("Could not find protected resource metadata");
+		}
+
+		@Test
+		void keepsPreRegisteredClientWhenAuthorizationServerChanged() {
+			repository.save(ClientRegistration.withClientRegistration(CLIENT_REGISTRATION)
+				.issuerUri("https://old-auth.example.com")
+				.build(), RESOURCE_ID);
+			var prm = new ProtectedResourceMetadata(RESOURCE_ID, List.of(ISSUER_URL), null);
+			when(discovery.getMcpMetadata(eq(MCP_SERVER_URL), any())).thenReturn(new McpMetadata(null, prm));
+
+			assertThatThrownBy(
+					() -> manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL))
+				.isInstanceOf(ClientAlreadyExistsException.class)
+				.hasMessageContaining(REGISTRATION_ID);
+		}
+
+		@Test
 		void registersAgainWhenAuthorizationServerChanged() throws Exception {
 			repository.save(ClientRegistration.withClientRegistration(CLIENT_REGISTRATION)
 				.issuerUri("https://old-auth.example.com")

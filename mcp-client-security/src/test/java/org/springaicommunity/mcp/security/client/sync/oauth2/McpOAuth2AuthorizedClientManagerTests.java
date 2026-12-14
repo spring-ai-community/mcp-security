@@ -17,9 +17,11 @@
 package org.springaicommunity.mcp.security.client.sync.oauth2;
 
 import java.time.Instant;
+import java.util.Map;
 
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
 
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.Authentication;
@@ -119,6 +121,71 @@ class McpOAuth2AuthorizedClientManagerTests {
 		OAuth2AuthorizedClient stored = this.authorizedClientService.loadAuthorizedClient("mcp", USER.getName());
 		assertThat(stored).isNotNull();
 		assertThat(stored.getAccessToken().getTokenValue()).isEqualTo("refreshed");
+	}
+
+	@Test
+	@DisplayName("Requires authorization when the token was issued before the client was registered")
+	void tokenIssuedBeforeRegistration() {
+		var registeredAt = Instant.now();
+		var registration = registeredAt(registeredAt);
+		var token = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "stale", registeredAt.minusSeconds(60),
+				registeredAt.plusSeconds(300));
+		var service = authorizedClientService(registration, token);
+		var manager = new McpOAuth2AuthorizedClientManager(new InMemoryClientRegistrationRepository(registration),
+				service);
+
+		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
+			.isThrownBy(() -> manager.authorize(authorizeRequest()));
+	}
+
+	@Test
+	@DisplayName("Does not refresh tokens issued before the client was registered")
+	void expiredTokenIssuedBeforeRegistration() {
+		var registeredAt = Instant.now();
+		var registration = registeredAt(registeredAt);
+		var token = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "stale", registeredAt.minusSeconds(600),
+				registeredAt.minusSeconds(60));
+		var service = authorizedClientService(registration, token);
+		var refreshTokenProvider = new RefreshTokenOAuth2AuthorizedClientProvider();
+		refreshTokenProvider.setAccessTokenResponseClient(request -> {
+			throw new AssertionError("must not refresh");
+		});
+		var manager = new McpOAuth2AuthorizedClientManager(new InMemoryClientRegistrationRepository(registration),
+				service, refreshTokenProvider);
+
+		assertThatExceptionOfType(ClientAuthorizationRequiredException.class)
+			.isThrownBy(() -> manager.authorize(authorizeRequest()));
+	}
+
+	@Test
+	@DisplayName("Returns tokens issued after the client was registered")
+	void tokenIssuedAfterRegistration() {
+		var registeredAt = Instant.now().minusSeconds(600);
+		var registration = registeredAt(registeredAt);
+		var token = accessToken("fresh", Instant.now().plusSeconds(300));
+		var service = authorizedClientService(registration, token);
+		var manager = new McpOAuth2AuthorizedClientManager(new InMemoryClientRegistrationRepository(registration),
+				service);
+
+		var authorizedClient = manager.authorize(authorizeRequest());
+
+		assertThat(authorizedClient).isNotNull();
+		assertThat(authorizedClient.getAccessToken().getTokenValue()).isEqualTo("fresh");
+	}
+
+	private ClientRegistration registeredAt(Instant registrationTime) {
+		return ClientRegistration.withClientRegistration(this.registration)
+			.providerConfigurationMetadata(
+					Map.of(McpClientRegistrationRepository.REGISTRATION_TIME_METADATA_KEY, registrationTime))
+			.build();
+	}
+
+	private static InMemoryOAuth2AuthorizedClientService authorizedClientService(ClientRegistration registration,
+			OAuth2AccessToken token) {
+		var service = new InMemoryOAuth2AuthorizedClientService(new InMemoryClientRegistrationRepository(registration));
+		service.saveAuthorizedClient(new OAuth2AuthorizedClient(registration, USER.getName(), token,
+				new OAuth2RefreshToken("refresh", token.getIssuedAt())), USER);
+		return service;
 	}
 
 	private static OAuth2AuthorizeRequest authorizeRequest() {

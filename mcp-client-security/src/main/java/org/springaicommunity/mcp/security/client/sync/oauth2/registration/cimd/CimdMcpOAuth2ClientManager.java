@@ -91,12 +91,28 @@ public class CimdMcpOAuth2ClientManager implements McpOAuth2ClientManager {
 	public void registerClient(String registrationId, String mcpServerUrl, String wwwAuthenticateHeader, String baseUrl)
 			throws ClientAlreadyExistsException, CimdNotSupportedException {
 		var wwwAuthParams = WwwAuthenticateParameters.parse(wwwAuthenticateHeader);
-		var metadata = this.discoveryService.getMcpMetadata(mcpServerUrl, wwwAuthParams);
 		var existingRegistration = this.clientRegistrationRepository.findByRegistrationId(registrationId);
+		McpMetadata metadata;
+		try {
+			metadata = this.discoveryService.getMcpMetadata(mcpServerUrl, wwwAuthParams);
+		}
+		catch (RuntimeException ex) {
+			if (existingRegistration == null) {
+				// this is a first-time registration we can't complete
+				throw ex;
+			}
+			log.debug("Could not read the metadata of [{}], keeping client registration [{}]: {}", mcpServerUrl,
+					registrationId, ex.getMessage());
+			throw new ClientAlreadyExistsException(registrationId);
+		}
 		if (existingRegistration != null) {
 			var existingIssuer = existingRegistration.getProviderDetails().getIssuerUri();
 			var authorizationServers = metadata.protectedResourceMetadata().authorizationServers();
-			if (existingIssuer == null || CollectionUtils.isEmpty(authorizationServers)
+			// Only replace clients registered with CIMD, not pre-registered clients
+			var registeredJustInTime = existingRegistration.getProviderDetails()
+				.getConfigurationMetadata()
+				.containsKey(McpClientRegistrationRepository.REGISTRATION_TIME_METADATA_KEY);
+			if (!registeredJustInTime || existingIssuer == null || CollectionUtils.isEmpty(authorizationServers)
 					|| authorizationServers.contains(existingIssuer)) {
 				log.debug("Client already exists {}", registrationId);
 				throw new ClientAlreadyExistsException(registrationId);

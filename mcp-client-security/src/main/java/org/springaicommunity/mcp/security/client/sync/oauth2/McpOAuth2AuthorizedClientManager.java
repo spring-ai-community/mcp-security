@@ -35,6 +35,10 @@ import org.springframework.security.oauth2.client.web.DefaultOAuth2AuthorizedCli
  * and {@code WebClient} transports. Supports the {@code authorization_code} grant, and
  * the {@code refresh_token} grant when given a refresh token provider.
  * <p>
+ * Tokens issued before the client was registered, for example with a previous
+ * authorization server, are neither used nor refreshed: the user must authorize the
+ * client again.
+ * <p>
  * It delegates to an {@link AuthorizedClientServiceOAuth2AuthorizedClientManager}: tokens
  * are stored by principal name in the {@link OAuth2AuthorizedClientService}, so MCP
  * clients also work outside the servlet request, for example on another thread. Do not
@@ -77,7 +81,9 @@ public final class McpOAuth2AuthorizedClientManager implements OAuth2AuthorizedC
 	public McpOAuth2AuthorizedClientManager(ClientRegistrationRepository clientRegistrationRepository,
 			OAuth2AuthorizedClientService authorizedClientService,
 			@Nullable OAuth2AuthorizedClientProvider authorizedClientProvider) {
-		var builder = OAuth2AuthorizedClientProviderBuilder.builder().authorizationCode();
+		var builder = OAuth2AuthorizedClientProviderBuilder.builder()
+			.provider(new StaleTokenOAuth2AuthorizedClientProvider())
+			.authorizationCode();
 		if (authorizedClientProvider != null) {
 			builder.provider(authorizedClientProvider);
 		}

@@ -200,14 +200,30 @@ public class DcrMcpOAuth2ClientManager implements McpOAuth2ClientManager {
 		if (wwwAuthenticateParameters == null) {
 			wwwAuthenticateParameters = this.discovery.getWwwAuthenticateParameters(mcpServerUrl);
 		}
-		var mcpMetadata = this.discovery.getMcpMetadata(mcpServerUrl, wwwAuthenticateParameters);
-		Assert.notNull(mcpMetadata.protectedResourceMetadata().authorizationServers(),
+		var existingRegistration = this.repository.findByRegistrationId(registrationId);
+		McpMetadata mcpMetadata;
+		try {
+			mcpMetadata = this.discovery.getMcpMetadata(mcpServerUrl, wwwAuthenticateParameters);
+		}
+		catch (RuntimeException ex) {
+			if (existingRegistration == null) {
+				// this is a first-time registration we can't complete
+				throw ex;
+			}
+			log.debug("Could not read the metadata of [{}], keeping client registration [{}]: {}", mcpServerUrl,
+					registrationId, ex.getMessage());
+			throw new ClientAlreadyExistsException(registrationId);
+		}
+		Assert.notEmpty(mcpMetadata.protectedResourceMetadata().authorizationServers(),
 				"cannot find authorization_servers from MCP Server's protected resource metadata");
 		var authorizationServers = mcpMetadata.protectedResourceMetadata().authorizationServers();
-		var existingRegistration = this.repository.findByRegistrationId(registrationId);
 		if (existingRegistration != null) {
 			var existingIssuer = existingRegistration.getProviderDetails().getIssuerUri();
-			if (existingIssuer == null || authorizationServers.contains(existingIssuer)) {
+			// Only replace clients registered through DCR, not pre-registered clients
+			var registeredJustInTime = existingRegistration.getProviderDetails()
+				.getConfigurationMetadata()
+				.containsKey(McpClientRegistrationRepository.REGISTRATION_TIME_METADATA_KEY);
+			if (!registeredJustInTime || existingIssuer == null || authorizationServers.contains(existingIssuer)) {
 				log.debug("Client registration [{}] already exists", registrationId);
 				throw new ClientAlreadyExistsException(registrationId);
 			}
