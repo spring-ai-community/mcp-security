@@ -51,6 +51,17 @@ creates a `SecurityFilterChain` that secures all endpoints using the `McpServerO
 For a complete working example, see the
 [sample-mcp-server](https://github.com/spring-ai-community/mcp-security/tree/main/samples/legacy/sample-mcp-server) module.
 
+### When you define your own `SecurityFilterChain`
+
+The auto-configuration backs off as soon as the application defines a `SecurityFilterChain` bean, for example for its
+own login page. It then does not secure the MCP server, and the `spring.ai.mcp.server.security.*` properties are not
+used: origin validation is off. Apply `McpServerOAuth2Configurer` in your own chain, see
+[Usage: OAuth2](#usage-oauth2), and configure origin validation on the configurer, see [WebMVC servers](#webmvc-servers).
+
+This only applies to WebMVC servers. On WebFlux, origin validation applies to every `SecurityWebFilterChain`, including
+yours. [Binding `requestState` to the user](#modern-protocol-2026-07-28-binding-requeststate-to-the-user) does not
+depend on the filter chain either.
+
 ## Manual setup with `mcp-server-security`
 
 If you prefer wiring beans yourself (e.g. for advanced customization, API key support, or non-Boot use-cases),
@@ -357,6 +368,10 @@ spring:
 
 Setting `allowed-origins` replaces the defaults, so remember to add back the local origins if you still need them, for
 example when developing with the MCP Inspector.
+
+On WebMVC, these properties are only used by the auto-configured filter chain. With your own `SecurityFilterChain`,
+configure origin validation on the configurer, see
+[When you define your own `SecurityFilterChain`](#when-you-define-your-own-securityfilterchain).
 
 ### WebMVC servers
 

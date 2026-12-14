@@ -29,6 +29,47 @@ It provides default `SecurityFilterChain`s that secure all endpoints and configu
 implementation("org.springaicommunity:mcp-authorization-server-spring-boot:0.2.0")
 ```
 
+### When you define your own `SecurityFilterChain`
+
+The auto-configuration backs off as soon as the application defines a `SecurityFilterChain` bean, for example for its
+own login page. Its filter chains are gone, and the following are not used:
+
+- The `spring.ai.mcp.authorizationserver.*` properties.
+- `Customizer<McpAuthorizationServerConfigurer>` beans.
+- Its `RegisteredClientRepository`. Spring Boot creates one only when clients are configured under
+  `spring.security.oauth2.authorizationserver.client`. Otherwise, define your own.
+
+Apply `McpAuthorizationServerConfigurer` in your own chain. Next to other chains, give it a security matcher and a
+higher priority:
+
+```java
+@Bean
+@Order(Ordered.HIGHEST_PRECEDENCE)
+SecurityFilterChain authorizationServerSecurityFilterChain(HttpSecurity http) {
+    var browserRequests = new MediaTypeRequestMatcher(MediaType.TEXT_HTML);
+    browserRequests.setIgnoredMediaTypes(Set.of(MediaType.ALL));
+    return http
+            .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+            .with(McpAuthorizationServerConfigurer.mcpAuthorizationServer(), mcp -> mcp
+                    // Set the matcher here, so that it includes the DCR endpoint
+                    .authorizationServer(authorizationServer -> http.securityMatcher(new OrRequestMatcher(
+                            authorizationServer.getEndpointsMatcher(),
+                            PathPatternRequestMatcher.withDefaults().matcher("/.well-known/openid-configuration")))))
+            // Send browsers to the login page of the other chain
+            .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
+                    new LoginUrlAuthenticationEntryPoint("/login"), browserRequests))
+            .build();
+}
+
+@Bean
+SecurityFilterChain applicationSecurityFilterChain(HttpSecurity http) {
+    return http
+            .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
+            .formLogin(withDefaults())
+            .build();
+}
+```
+
 
 ## Manual setup with `mcp-authorization-server`
 
@@ -117,7 +158,8 @@ SecurityFilterChain securityFilterChain(HttpSecurity http) {
 ## Dynamic Client Registration (DCR)
 
 By default, the authorization server supports Dynamic Client Registration (DCR).
-If you are using the Boot auto-configuration (`mcp-authorization-server-spring-boot`), you can disable it with the following property:
+If you are using the Boot auto-configuration (`mcp-authorization-server-spring-boot`) without your own
+`SecurityFilterChain`, you can disable it with the following property:
 
 ```properties
 spring.ai.mcp.authorizationserver.dynamic-client-registration.enabled=false
