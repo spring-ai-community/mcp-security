@@ -19,6 +19,7 @@ package org.springaicommunity.mcp.security.server.config;
 import java.util.Map;
 import java.util.function.Function;
 
+import jakarta.servlet.Filter;
 import jakarta.servlet.http.HttpServletRequest;
 import org.jspecify.annotations.Nullable;
 import org.springaicommunity.mcp.security.server.session.InMemoryMcpSessionBindingRepository;
@@ -58,7 +59,7 @@ public final class SessionBindingConfigurer extends AbstractHttpConfigurer<Sessi
 		if (this.sessionBindingIdResolver != null) {
 			filter.setSessionBindingIdResolver(this.sessionBindingIdResolver);
 		}
-		http.addFilterAfter(filter, AuthorizationFilter.class);
+		http.addFilterAfter(postProcess(filter), AuthorizationFilter.class);
 	}
 
 	/**
@@ -93,7 +94,7 @@ public final class SessionBindingConfigurer extends AbstractHttpConfigurer<Sessi
 		if (sessionBindingRepository == null) {
 			sessionBindingRepository = getOptionalBean(http, McpSessionBindingRepository.class);
 			if (sessionBindingRepository == null) {
-				sessionBindingRepository = new InMemoryMcpSessionBindingRepository();
+				sessionBindingRepository = postProcess(new InMemoryMcpSessionBindingRepository());
 			}
 			http.setSharedObject(McpSessionBindingRepository.class, sessionBindingRepository);
 		}

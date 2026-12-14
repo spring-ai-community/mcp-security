@@ -19,6 +19,7 @@ package org.springaicommunity.mcp.security.server.config;
 import java.util.Collections;
 import java.util.List;
 
+import jakarta.servlet.Filter;
 import org.jspecify.annotations.Nullable;
 import org.springaicommunity.mcp.security.server.apikey.ApiKeyEntity;
 import org.springaicommunity.mcp.security.server.apikey.ApiKeyEntityRepository;
@@ -30,9 +31,11 @@ import org.springaicommunity.mcp.security.server.web.OriginValidationFilter;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.Customizer;
+import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configurers.AbstractHttpConfigurer;
 import org.springframework.security.config.annotation.web.configurers.CsrfConfigurer;
+import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.security.web.authentication.AuthenticationConverter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
 import org.springframework.security.web.authentication.www.BasicAuthenticationFilter;
@@ -67,17 +70,18 @@ public class McpApiKeyConfigurer extends AbstractHttpConfigurer<McpApiKeyConfigu
 		Assert.notNull(this.apiKeyEntityRepository, "apiKeyRepository cannot be null");
 		http.authenticationProvider(postProcess(new ApiKeyAuthenticationProvider<>(this.apiKeyEntityRepository)));
 		if (this.unauthorizedOnMissingApiKey && http.getConfigurer(McpServerOAuth2Configurer.class) == null) {
-			http.exceptionHandling((exceptions) -> exceptions
-				.authenticationEntryPoint(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED)));
+			AuthenticationEntryPoint entryPoint = postProcess(new HttpStatusEntryPoint(HttpStatus.UNAUTHORIZED));
+			http.exceptionHandling((exceptions) -> exceptions.authenticationEntryPoint(entryPoint));
 		}
 		registerCsrfOverride(http);
 		if (this.sessionBindingConfigurer != null) {
+			this.sessionBindingConfigurer.addObjectPostProcessor(delegatingObjectPostProcessor());
 			this.sessionBindingConfigurer.init(http);
 		}
 
 		if (!CollectionUtils.isEmpty(this.allowedOrigins)) {
-			var originValidationFilter = new OriginValidationFilter(
-					this.allowedOrigins != null ? this.allowedOrigins : Collections.emptyList(), this.allowedHosts);
+			Filter originValidationFilter = postProcess(new OriginValidationFilter(
+					this.allowedOrigins != null ? this.allowedOrigins : Collections.emptyList(), this.allowedHosts));
 			http.addFilterAfter(originValidationFilter, CorsFilter.class);
 		}
 	}
@@ -88,19 +92,27 @@ public class McpApiKeyConfigurer extends AbstractHttpConfigurer<McpApiKeyConfigu
 
 		var authManager = http.getSharedObject(AuthenticationManager.class);
 
-		var authenticationConverter = getAuthenticationConverter();
-		var filter = new ApiKeyAuthenticationFilter(authManager, postProcess(authenticationConverter));
+		var filter = new ApiKeyAuthenticationFilter(authManager, getAuthenticationConverter());
 		http.addFilterBefore(postProcess(filter), BasicAuthenticationFilter.class);
 	}
 
+	/**
+	 * Resolved once, so that the CSRF override and the filter use the same converter.
+	 */
 	private AuthenticationConverter getAuthenticationConverter() {
-		if (this.authenticationConverter != null) {
-			return this.authenticationConverter;
+		if (this.authenticationConverter == null) {
+			this.authenticationConverter = postProcess(StringUtils.hasText(this.headerName)
+					? new ApiKeyAuthenticationConverter(this.headerName) : new ApiKeyAuthenticationConverter());
 		}
-		if (StringUtils.hasText(this.headerName)) {
-			return new ApiKeyAuthenticationConverter(this.headerName);
-		}
-		return new ApiKeyAuthenticationConverter();
+		return this.authenticationConverter;
+	}
+
+	/**
+	 * Lets {@link SessionBindingConfigurer}, which is not applied to
+	 * {@link HttpSecurity}, use the post-processors of this configurer.
+	 */
+	private ObjectPostProcessor<Object> delegatingObjectPostProcessor() {
+		return McpApiKeyConfigurer.this::postProcess;
 	}
 
 	/**
@@ -210,7 +222,7 @@ public class McpApiKeyConfigurer extends AbstractHttpConfigurer<McpApiKeyConfigu
 	private void registerCsrfOverride(HttpSecurity http) {
 		var csrf = http.getConfigurer(CsrfConfigurer.class);
 		if (csrf != null) {
-			var authenticationConverter = this.getAuthenticationConverter();
+			var authenticationConverter = getAuthenticationConverter();
 			csrf.ignoringRequestMatchers(req -> authenticationConverter.convert(req) != null);
 		}
 	}
