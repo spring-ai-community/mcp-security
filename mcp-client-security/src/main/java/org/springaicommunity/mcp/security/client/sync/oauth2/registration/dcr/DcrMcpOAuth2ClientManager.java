@@ -153,6 +153,10 @@ public class DcrMcpOAuth2ClientManager implements McpOAuth2ClientManager {
 			throws ClientAlreadyExistsException, DcrNotSupportedException {
 		Assert.notNull(registrationRequest, "registrationRequest cannot be null");
 		log.debug("Registering MCP client [{}] for server [{}] via metadata discovery", registrationId, mcpServerUrl);
+		if (this.repository.findByRegistrationId(registrationId) != null) {
+			log.debug("Client registration [{}] already exists", registrationId);
+			throw new ClientAlreadyExistsException(registrationId);
+		}
 		doRegisterClient(registrationId, mcpServerUrl, registrationRequest, null);
 	}
 
@@ -191,17 +195,24 @@ public class DcrMcpOAuth2ClientManager implements McpOAuth2ClientManager {
 			throws ClientAlreadyExistsException, DcrNotSupportedException {
 		Assert.hasText(registrationId, "registrationId cannot be empty");
 		Assert.hasText(mcpServerUrl, "mcpServerUrl cannot be empty");
-		if (this.repository.findByRegistrationId(registrationId) != null) {
-			log.debug("Client registration [{}] already exists", registrationId);
-			throw new ClientAlreadyExistsException(registrationId);
-		}
 		if (wwwAuthenticateParameters == null) {
 			wwwAuthenticateParameters = this.discovery.getWwwAuthenticateParameters(mcpServerUrl);
 		}
 		var mcpMetadata = this.discovery.getMcpMetadata(mcpServerUrl, wwwAuthenticateParameters);
 		Assert.notNull(mcpMetadata.protectedResourceMetadata().authorizationServers(),
 				"cannot find authorization_servers from MCP Server's protected resource metadata");
-		var issuerUrl = mcpMetadata.protectedResourceMetadata().authorizationServers().get(0);
+		var authorizationServers = mcpMetadata.protectedResourceMetadata().authorizationServers();
+		var existingRegistration = this.repository.findByRegistrationId(registrationId);
+		if (existingRegistration != null) {
+			var existingIssuer = existingRegistration.getProviderDetails().getIssuerUri();
+			if (existingIssuer == null || authorizationServers.contains(existingIssuer)) {
+				log.debug("Client registration [{}] already exists", registrationId);
+				throw new ClientAlreadyExistsException(registrationId);
+			}
+			log.debug("Authorization server [{}] not in {}, registering client [{}] again", existingIssuer,
+					authorizationServers, registrationId);
+		}
+		var issuerUrl = authorizationServers.get(0);
 		log.debug("Discovered authorization server [{}] for registration [{}]", issuerUrl, registrationId);
 		var autoconfiguredRegistration = discoverIssuerConfiguration(issuerUrl);
 		var authServerMetadata = autoconfiguredRegistration.getProviderDetails().getConfigurationMetadata();
