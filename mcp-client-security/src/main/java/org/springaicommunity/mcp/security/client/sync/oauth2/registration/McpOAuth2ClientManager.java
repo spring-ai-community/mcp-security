@@ -33,7 +33,8 @@ public interface McpOAuth2ClientManager {
 
 	/**
 	 * Obtain an OAuth2 client for the given MCP server, discovering the authorization
-	 * server from the {@code WWW-Authenticate} header of a {@code 401} response.
+	 * server from the {@code WWW-Authenticate} header of a {@code 401} response. When the
+	 * client exists already for another authorization server, it is replaced.
 	 * @param registrationId the unique identifier for this client registration
 	 * @param mcpServerUrl the URL of the MCP server
 	 * @param wwwAuthenticateHeader the {@code WWW-Authenticate} header from the
@@ -41,7 +42,7 @@ public interface McpOAuth2ClientManager {
 	 * @param baseUrl the base URL of the running application, used to build the redirect
 	 * URI, and the {@code client_id} for Client ID Metadata Documents
 	 * @throws ClientAlreadyExistsException when a client with this registration ID exists
-	 * already
+	 * already for the same authorization server
 	 * @throws ClientRegistrationNotSupportedException when the authorization server does
 	 * not support this way of obtaining a client
 	 */

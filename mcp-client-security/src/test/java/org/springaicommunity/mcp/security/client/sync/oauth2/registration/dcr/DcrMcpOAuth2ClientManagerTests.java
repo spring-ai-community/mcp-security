@@ -75,6 +75,7 @@ class DcrMcpOAuth2ClientManagerTests {
 		.authorizationGrantType(AuthorizationGrantType.CLIENT_CREDENTIALS)
 		.clientId("existing-client-id")
 		.tokenUri(ISSUER_URL + "/oauth2/token")
+		.issuerUri(ISSUER_URL)
 		.build();
 
 	private static final String RESOURCE_ID = "https://mcp.example.com";
@@ -371,15 +372,47 @@ class DcrMcpOAuth2ClientManagerTests {
 
 		@Test
 		void throwsWhenRegistrationAlreadyExists() {
-			repository.addClientRegistration(CLIENT_REGISTRATION, RESOURCE_ID);
+			repository.save(CLIENT_REGISTRATION, RESOURCE_ID);
+			var prm = new ProtectedResourceMetadata(RESOURCE_ID, List.of(ISSUER_URL), null);
+			when(discovery.getMcpMetadata(eq(MCP_SERVER_URL), any())).thenReturn(new McpMetadata(null, prm));
 
 			assertThatThrownBy(
 					() -> manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL))
 				.isInstanceOf(ClientAlreadyExistsException.class)
 				.hasMessageContaining(REGISTRATION_ID);
 
-			verifyNoInteractions(discovery);
 			verifyNoInteractions(clientRegistrationService);
+		}
+
+		@Test
+		void throwsWhenRegistrationAlreadyExistsForAnotherListedAuthorizationServer() {
+			repository.save(CLIENT_REGISTRATION, RESOURCE_ID);
+			var prm = new ProtectedResourceMetadata(RESOURCE_ID, List.of(OFFLINE_ACCESS_ISSUER_URL, ISSUER_URL), null);
+			when(discovery.getMcpMetadata(eq(MCP_SERVER_URL), any())).thenReturn(new McpMetadata(null, prm));
+
+			assertThatThrownBy(
+					() -> manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL))
+				.isInstanceOf(ClientAlreadyExistsException.class)
+				.hasMessageContaining(REGISTRATION_ID);
+
+			verifyNoInteractions(clientRegistrationService);
+		}
+
+		@Test
+		void registersAgainWhenAuthorizationServerChanged() throws Exception {
+			repository.save(ClientRegistration.withClientRegistration(CLIENT_REGISTRATION)
+				.issuerUri("https://old-auth.example.com")
+				.build(), RESOURCE_ID);
+			var prm = new ProtectedResourceMetadata(RESOURCE_ID, List.of(ISSUER_URL), null);
+			when(discovery.getMcpMetadata(eq(MCP_SERVER_URL), any())).thenReturn(new McpMetadata(null, prm));
+			when(clientRegistrationService.register(any(), eq(ISSUER_URL)))
+				.thenReturn(dcrResponse("{\"client_id\": \"new-client-id\"}"));
+
+			manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
+
+			var registration = repository.findByRegistrationId(REGISTRATION_ID);
+			assertThat(registration).isNotNull();
+			assertThat(registration.getClientId()).isEqualTo("new-client-id");
 		}
 
 		@Test

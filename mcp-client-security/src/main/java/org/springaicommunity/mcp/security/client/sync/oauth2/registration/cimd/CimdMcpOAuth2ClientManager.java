@@ -88,12 +88,20 @@ public class CimdMcpOAuth2ClientManager implements McpOAuth2ClientManager {
 	@Override
 	public void registerClient(String registrationId, String mcpServerUrl, String wwwAuthenticateHeader, String baseUrl)
 			throws ClientAlreadyExistsException, CimdNotSupportedException {
-		if (this.clientRegistrationRepository.findByRegistrationId(registrationId) != null) {
-			log.debug("Client already exists {}", registrationId);
-			throw new ClientAlreadyExistsException(registrationId);
-		}
 		var wwwAuthParams = WwwAuthenticateParameters.parse(wwwAuthenticateHeader);
 		var metadata = this.discoveryService.getMcpMetadata(mcpServerUrl, wwwAuthParams);
+		var existingRegistration = this.clientRegistrationRepository.findByRegistrationId(registrationId);
+		if (existingRegistration != null) {
+			var existingIssuer = existingRegistration.getProviderDetails().getIssuerUri();
+			var authorizationServers = metadata.protectedResourceMetadata().authorizationServers();
+			if (existingIssuer == null || CollectionUtils.isEmpty(authorizationServers)
+					|| authorizationServers.contains(existingIssuer)) {
+				log.debug("Client already exists {}", registrationId);
+				throw new ClientAlreadyExistsException(registrationId);
+			}
+			log.debug("Authorization server [{}] not in {}, registering client [{}] again", existingIssuer,
+					authorizationServers, registrationId);
+		}
 		var builder = toClientRegistration(registrationId, metadata, baseUrl);
 		this.clientRegistrationCustomizer.customize(builder);
 		var clientReg = builder.build();
