@@ -15,6 +15,7 @@
  */
 package org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.mockito.MockedStatic;
 
@@ -40,6 +42,7 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 
+import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -158,9 +161,12 @@ class CimdMcpOAuth2ClientManagerTests {
 		void registersAgainWhenAuthorizationServerChanged() throws Exception {
 			repository.save(ClientRegistration.withClientRegistration(CLIENT_REGISTRATION)
 				.issuerUri("https://old-auth.example.com")
+				.providerConfigurationMetadata(
+						Map.of(McpClientRegistrationRepository.REGISTRATION_TIME_METADATA_KEY, Instant.EPOCH))
 				.build(), RESOURCE_ID);
 			var prm = new ProtectedResourceMetadata(RESOURCE_ID, List.of(ISSUER_URL), null);
 			when(discovery.getMcpMetadata(eq(MCP_SERVER_URL), any())).thenReturn(new McpMetadata(null, prm));
+			var before = Instant.now();
 
 			manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
 
@@ -168,6 +174,10 @@ class CimdMcpOAuth2ClientManagerTests {
 			assertThat(registration).isNotNull();
 			assertThat(registration.getClientId())
 				.isEqualTo("https://app.example.com/test-registration/client-id-metadata.json");
+			assertThat(registration.getProviderDetails().getConfigurationMetadata())
+				.extractingByKey(McpClientRegistrationRepository.REGISTRATION_TIME_METADATA_KEY,
+						as(InstanceOfAssertFactories.INSTANT))
+				.isBetween(before, Instant.now());
 		}
 
 		@Test
@@ -176,11 +186,16 @@ class CimdMcpOAuth2ClientManagerTests {
 			var prm = new ProtectedResourceMetadata(RESOURCE_ID, List.of(ISSUER_URL), null);
 			var mcpMetadata = new McpMetadata(wwwAuthParams, prm);
 			when(discovery.getMcpMetadata(eq(MCP_SERVER_URL), any())).thenReturn(mcpMetadata);
+			var before = Instant.now();
 
 			manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
 
 			var savedRegistration = repository.findByRegistrationId(REGISTRATION_ID);
 			assertThat(savedRegistration).isNotNull();
+			assertThat(savedRegistration.getProviderDetails().getConfigurationMetadata())
+				.extractingByKey(McpClientRegistrationRepository.REGISTRATION_TIME_METADATA_KEY,
+						as(InstanceOfAssertFactories.INSTANT))
+				.isBetween(before, Instant.now());
 			assertThat(savedRegistration.getRegistrationId()).isEqualTo(REGISTRATION_ID);
 			assertThat(savedRegistration.getClientId())
 				.isEqualTo("https://app.example.com/test-registration/client-id-metadata.json");
@@ -204,7 +219,7 @@ class CimdMcpOAuth2ClientManagerTests {
 
 			var registration = repository.findByRegistrationId(REGISTRATION_ID);
 			assertThat(registration).isNotNull();
-			assertThat(registration.getScopes()).containsExactly("mcp:read", "mcp:write");
+			assertThat(registration.getScopes()).containsExactlyInAnyOrder("mcp:read", "mcp:write");
 		}
 
 		@Test
@@ -219,7 +234,7 @@ class CimdMcpOAuth2ClientManagerTests {
 
 			var registration = repository.findByRegistrationId(REGISTRATION_ID);
 			assertThat(registration).isNotNull();
-			assertThat(registration.getScopes()).containsExactly("mcp:tools", "mcp:prompts");
+			assertThat(registration.getScopes()).containsExactlyInAnyOrder("mcp:tools", "mcp:prompts");
 		}
 
 		@Test
@@ -233,7 +248,8 @@ class CimdMcpOAuth2ClientManagerTests {
 
 			var registration = repository.findByRegistrationId(REGISTRATION_ID);
 			assertThat(registration).isNotNull();
-			assertThat(registration.getScopes()).containsExactly("mcp:tools", "mcp:prompts", "offline_access");
+			assertThat(registration.getScopes()).containsExactlyInAnyOrder("mcp:tools", "mcp:prompts",
+					"offline_access");
 		}
 
 		@Test

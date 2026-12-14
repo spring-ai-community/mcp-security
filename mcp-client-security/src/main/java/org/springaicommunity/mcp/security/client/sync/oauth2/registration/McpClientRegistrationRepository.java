@@ -39,6 +39,15 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 public interface McpClientRegistrationRepository extends ClientRegistrationRepository {
 
 	/**
+	 * Key of the registration time, an {@link java.time.Instant}, in the
+	 * {@link ClientRegistration.ProviderDetails#getConfigurationMetadata() configuration
+	 * metadata} of dynamically registered clients. It tracks initial registrations and
+	 * subsequent re-registration in the case of an authorization server migration in an
+	 * MCP server's metadata.
+	 */
+	String REGISTRATION_TIME_METADATA_KEY = "mcp_client_registration_time";
+
+	/**
 	 * Add a client registration to the repository, along with the associated Resource ID
 	 * from the upstream MCP server.
 	 * <p>
