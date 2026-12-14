@@ -16,8 +16,10 @@
 
 package org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -295,8 +297,11 @@ public class DcrMcpOAuth2ClientManager implements McpOAuth2ClientManager {
 	private static ClientRegistration.Builder toClientRegistration(String registrationId,
 			DynamicClientRegistrationRequest registrationRequest,
 			DynamicClientRegistrationResponse registrationResponse, ClientRegistration originalRegistration) {
+		var metadata = new LinkedHashMap<>(originalRegistration.getProviderDetails().getConfigurationMetadata());
+		metadata.put(McpClientRegistrationRepository.REGISTRATION_TIME_METADATA_KEY, Instant.now());
 		ClientRegistration.Builder registrationBuilder = ClientRegistration.withClientRegistration(originalRegistration)
 			.registrationId(registrationId)
+			.providerConfigurationMetadata(metadata)
 			// MCP clients MUST use PKCE, including confidential clients
 			.clientSettings(ClientSettings.builder().requireProofKey(true).build());
 		registrationBuilder.clientId(registrationResponse.clientId());

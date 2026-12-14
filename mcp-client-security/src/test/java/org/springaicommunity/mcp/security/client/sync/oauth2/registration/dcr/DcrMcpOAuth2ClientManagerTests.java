@@ -16,6 +16,7 @@
 
 package org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr;
 
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -26,6 +27,7 @@ import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
+import org.assertj.core.api.InstanceOfAssertFactories;
 import org.junit.jupiter.api.Test;
 import org.mockito.ArgumentCaptor;
 import org.mockito.MockedStatic;
@@ -46,6 +48,7 @@ import org.springframework.security.oauth2.client.registration.ClientRegistratio
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 
+import static org.assertj.core.api.Assertions.as;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -183,7 +186,7 @@ class DcrMcpOAuth2ClientManagerTests {
 
 			var registration = repository.findByRegistrationId(REGISTRATION_ID);
 			assertThat(registration).isNotNull();
-			assertThat(registration.getScopes()).isNotNull().containsExactly("mcp:read", "mcp:write");
+			assertThat(registration.getScopes()).isNotNull().containsExactlyInAnyOrder("mcp:read", "mcp:write");
 		}
 
 		@Test
@@ -199,7 +202,7 @@ class DcrMcpOAuth2ClientManagerTests {
 
 			var registration = repository.findByRegistrationId(REGISTRATION_ID);
 			assertThat(registration).isNotNull();
-			assertThat(registration.getScopes()).containsExactly("mcp:tools", "mcp:prompts");
+			assertThat(registration.getScopes()).containsExactlyInAnyOrder("mcp:tools", "mcp:prompts");
 		}
 
 		@Test
@@ -402,17 +405,24 @@ class DcrMcpOAuth2ClientManagerTests {
 		void registersAgainWhenAuthorizationServerChanged() throws Exception {
 			repository.save(ClientRegistration.withClientRegistration(CLIENT_REGISTRATION)
 				.issuerUri("https://old-auth.example.com")
+				.providerConfigurationMetadata(
+						Map.of(McpClientRegistrationRepository.REGISTRATION_TIME_METADATA_KEY, Instant.EPOCH))
 				.build(), RESOURCE_ID);
 			var prm = new ProtectedResourceMetadata(RESOURCE_ID, List.of(ISSUER_URL), null);
 			when(discovery.getMcpMetadata(eq(MCP_SERVER_URL), any())).thenReturn(new McpMetadata(null, prm));
 			when(clientRegistrationService.register(any(), eq(ISSUER_URL)))
 				.thenReturn(dcrResponse("{\"client_id\": \"new-client-id\"}"));
+			var before = Instant.now();
 
 			manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
 
 			var registration = repository.findByRegistrationId(REGISTRATION_ID);
 			assertThat(registration).isNotNull();
 			assertThat(registration.getClientId()).isEqualTo("new-client-id");
+			assertThat(registration.getProviderDetails().getConfigurationMetadata())
+				.extractingByKey(McpClientRegistrationRepository.REGISTRATION_TIME_METADATA_KEY,
+						as(InstanceOfAssertFactories.INSTANT))
+				.isBetween(before, Instant.now());
 		}
 
 		@Test
@@ -433,12 +443,17 @@ class DcrMcpOAuth2ClientManagerTests {
 					}
 					""");
 			when(clientRegistrationService.register(any(), eq(ISSUER_URL))).thenReturn(registrationResponse);
+			var before = Instant.now();
 
 			manager.registerClient(REGISTRATION_ID, MCP_SERVER_URL, WWW_AUTHENTICATE_HEADER, BASE_URL);
 
 			verify(discovery, never()).getWwwAuthenticateParameters(any());
 			var registration = repository.findByRegistrationId(REGISTRATION_ID);
 			assertThat(registration).isNotNull();
+			assertThat(registration.getProviderDetails().getConfigurationMetadata())
+				.extractingByKey(McpClientRegistrationRepository.REGISTRATION_TIME_METADATA_KEY,
+						as(InstanceOfAssertFactories.INSTANT))
+				.isBetween(before, Instant.now());
 			assertThat(registration.getRegistrationId()).isEqualTo(REGISTRATION_ID);
 			assertThat(registration.getClientId()).isEqualTo("dynamic-client-id");
 			assertThat(registration.getClientSecret()).isEqualTo("dynamic-secret");

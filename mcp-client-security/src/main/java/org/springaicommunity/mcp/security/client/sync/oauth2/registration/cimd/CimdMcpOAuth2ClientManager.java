@@ -15,9 +15,11 @@
  */
 package org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd;
 
+import java.time.Instant;
 import java.util.Arrays;
 import java.util.Collection;
 import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 
@@ -161,6 +163,9 @@ public class CimdMcpOAuth2ClientManager implements McpOAuth2ClientManager {
 			log.debug("Authorization server {} does not advertise {}", issuerUrl, CIMD_SUPPORTED);
 			throw new CimdNotSupportedException(issuerUrl);
 		}
+		var metadata = new LinkedHashMap<>(configurationMetadata);
+		metadata.put(McpClientRegistrationRepository.REGISTRATION_TIME_METADATA_KEY, Instant.now());
+		registration.providerConfigurationMetadata(metadata);
 		// "no scopes" implies requesting "default scopes": we don't add offline_access
 		if (scope.isEmpty() || !OfflineAccess.isSupported(configurationMetadata)) {
 			return registration;
