@@ -1,7 +1,5 @@
 package org.springaicommunity.mcp.security.server.config;
 
-import java.util.ArrayList;
-import java.util.Collections;
 import java.util.List;
 
 import org.jspecify.annotations.NonNull;
@@ -17,6 +15,8 @@ import org.springaicommunity.mcp.security.server.apikey.memory.ApiKeyEntityImpl;
 import org.springaicommunity.mcp.security.server.apikey.memory.InMemoryApiKeyEntityRepository;
 import org.springaicommunity.mcp.security.server.apikey.web.ApiKeyAuthenticationConverter;
 import org.springaicommunity.mcp.security.server.apikey.web.ApiKeyAuthenticationFilter;
+import org.springaicommunity.mcp.security.server.session.InMemoryMcpSessionBindingRepository;
+import org.springaicommunity.mcp.security.server.session.McpSessionFilter;
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Bean;
@@ -24,7 +24,6 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
-import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -220,7 +219,8 @@ class McpApiKeyConfigurerTest {
 	void postProcessors(@Autowired PostProcessorRecorder postProcessorRecorder) {
 		assertThat(postProcessorRecorder.getPostProcessedClasses()).containsExactlyInAnyOrder(
 				ApiKeyAuthenticationConverter.class, ApiKeyAuthenticationFilter.class,
-				ApiKeyAuthenticationProvider.class);
+				ApiKeyAuthenticationProvider.class, HttpStatusEntryPoint.class, McpSessionFilter.class,
+				InMemoryMcpSessionBindingRepository.class);
 	}
 
 	@Configuration(proxyBeanMethods = false)
@@ -329,26 +329,6 @@ class McpApiKeyConfigurerTest {
 				}
 				return builder.body("Hello " + name);
 			});
-		}
-
-	}
-
-	static class PostProcessorRecorder {
-
-		private final List<Class<?>> postProcessedClasses = new ArrayList<>();
-
-		private ObjectPostProcessor<Object> getPostProcessor() {
-			return new ObjectPostProcessor<>() {
-				@Override
-				public <O> O postProcess(O object) {
-					postProcessedClasses.add(object.getClass());
-					return object;
-				}
-			};
-		}
-
-		public List<Class<?>> getPostProcessedClasses() {
-			return Collections.unmodifiableList(postProcessedClasses);
 		}
 
 	}
