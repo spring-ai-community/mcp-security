@@ -4,8 +4,6 @@ import java.io.IOException;
 import java.net.URL;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
-import java.time.Duration;
-import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -323,9 +321,14 @@ class ModernTests {
 		assertThat(authorizedClient).isNotNull();
 		assertThat(authorizedClient.getRefreshToken()).isNotNull();
 
-		// Replace the access token with an expired one, which the MCP server would reject
+		// Replace the access token with an expired one, which the MCP server would
+		// reject. It has a 1s TTL so it is not truly expired, but Spring Security
+		// refreshes token 60s before they are really expired to account for clock skew.
+		// We don't set in the past, because this would trigger
+		// StaleTokenOAuth2AuthorizedClientProvider.
+		var issuedAt = authorizedClient.getAccessToken().getIssuedAt();
 		var expiredAccessToken = new OAuth2AccessToken(OAuth2AccessToken.TokenType.BEARER, "expired-access-token",
-				Instant.now().minus(Duration.ofHours(2)), Instant.now().minus(Duration.ofHours(1)));
+				issuedAt, issuedAt.plusSeconds(1));
 		this.authorizedClientService.saveAuthorizedClient(
 				new OAuth2AuthorizedClient(authorizedClient.getClientRegistration(),
 						authorizedClient.getPrincipalName(), expiredAccessToken, authorizedClient.getRefreshToken()),
