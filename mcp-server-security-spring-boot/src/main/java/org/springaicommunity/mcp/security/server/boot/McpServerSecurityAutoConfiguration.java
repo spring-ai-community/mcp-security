@@ -16,6 +16,9 @@
 
 package org.springaicommunity.mcp.security.server.boot;
 
+import org.springaicommunity.mcp.security.server.config.McpServerOAuth2Configurer;
+
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
@@ -24,6 +27,7 @@ import org.springframework.boot.security.autoconfigure.web.servlet.ConditionalOn
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerAutoConfiguration;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties;
 import org.springframework.context.annotation.Bean;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.web.SecurityFilterChain;
 import org.springframework.util.Assert;
@@ -36,6 +40,9 @@ import static org.springaicommunity.mcp.security.server.config.McpServerOAuth2Co
  * {@link SecurityFilterChain} that secures all endpoints using the
  * {@code mcpServerOAuth2} configurer, reading the issuer URI from
  * {@code spring.security.oauth2.resourceserver.jwt.issuer-uri}.
+ * <p>
+ * {@code Customizer<McpServerOAuth2Configurer>} beans are applied to the configurer, in
+ * order, after the properties.
  *
  * @author Daniel Garnier-Moiroux
  */
@@ -49,7 +56,8 @@ class McpServerSecurityAutoConfiguration {
 
 	@Bean
 	SecurityFilterChain mcpServerSecurityFilterChain(HttpSecurity http, OAuth2ResourceServerProperties properties,
-			McpServerSecurityProperties mcpProperties) {
+			McpServerSecurityProperties mcpProperties,
+			ObjectProvider<Customizer<McpServerOAuth2Configurer>> mcpCustomizers) {
 		var issuerUri = properties.getJwt().getIssuerUri();
 		// Always true with @ConditonalOnProperty
 		Assert.notNull(issuerUri, "spring.security.oauth2.resourceserver.jwt.issuer-uri must be set");
@@ -60,6 +68,7 @@ class McpServerSecurityAutoConfiguration {
 				if (!CollectionUtils.isEmpty(mcpProperties.getAllowedHosts())) {
 					mcpAuthorization.allowedHosts(mcpProperties.getAllowedHosts());
 				}
+				mcpCustomizers.orderedStream().forEach(customizer -> customizer.customize(mcpAuthorization));
 			})
 			.build();
 	}
