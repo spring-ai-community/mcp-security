@@ -212,10 +212,14 @@ public class McpServerOAuth2Configurer extends AbstractHttpConfigurer<McpServerO
 	}
 
 	private Consumer<OAuth2ProtectedResourceMetadata.Builder> getProtectedMetadataCustomizer(String issuerUri) {
-		if (this.customizer != null) {
-			return this.customizer;
+		var defaults = (Consumer<OAuth2ProtectedResourceMetadata.Builder>) (
+				protectedMetadata) -> protectedMetadata.authorizationServer(issuerUri).resourceName(this.resourceName);
+		if (this.customizer == null) {
+			return defaults;
 		}
-		return (protectedMetadata) -> protectedMetadata.authorizationServer(issuerUri).resourceName(this.resourceName);
+		else {
+			return defaults.andThen(this.customizer);
+		}
 	}
 
 	public static McpServerOAuth2Configurer mcpServerOAuth2() {
