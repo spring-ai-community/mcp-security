@@ -48,14 +48,24 @@ spring.security.oauth2.resourceserver.jwt.issuer-uri=http://localhost:9000
 That's it. When `spring.security.oauth2.resourceserver.jwt.issuer-uri` is set, the auto-configuration
 creates a `SecurityFilterChain` that secures all endpoints using the `McpServerOAuth2Configurer`.
 
+To customize the configurer, declare `Customizer<McpServerOAuth2Configurer>` beans. They are applied in order, after
+the properties, and can override them:
+
+```java
+@Bean
+Customizer<McpServerOAuth2Configurer> mcpServerOAuth2Customizer() {
+    return mcp -> mcp.validateAudienceClaim(true);
+}
+```
+
 For a complete working example, see the
 [sample-mcp-server](https://github.com/spring-ai-community/mcp-security/tree/main/samples/legacy/sample-mcp-server) module.
 
 ### When you define your own `SecurityFilterChain`
 
 The auto-configuration backs off as soon as the application defines a `SecurityFilterChain` bean, for example for its
-own login page. It then does not secure the MCP server, and the `spring.ai.mcp.server.security.*` properties are not
-used: origin validation is off. Apply `McpServerOAuth2Configurer` in your own chain, see
+own login page. It then does not secure the MCP server, and neither the `spring.ai.mcp.server.security.*` properties
+nor `Customizer<McpServerOAuth2Configurer>` beans are used: origin validation is off. Apply `McpServerOAuth2Configurer` in your own chain, see
 [Usage: OAuth2](#usage-oauth2), and configure origin validation on the configurer, see [WebMVC servers](#webmvc-servers).
 
 This only applies to WebMVC servers. On WebFlux, origin validation applies to every `SecurityWebFilterChain`, including
