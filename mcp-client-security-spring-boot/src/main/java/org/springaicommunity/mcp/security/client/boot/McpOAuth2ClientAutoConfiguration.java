@@ -18,7 +18,7 @@ package org.springaicommunity.mcp.security.client.boot;
 
 import io.modelcontextprotocol.client.McpClient;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
-import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer;
+import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Settings;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.ExactProtectedResourceValidator;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.ProtectedResourceValidator;
@@ -41,7 +41,6 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
-import org.springframework.security.config.Customizer;
 import org.springframework.security.oauth2.client.OAuth2AuthorizedClientManager;
 import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedClientProvider;
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
@@ -64,10 +63,9 @@ import org.springframework.util.StringUtils;
  * up.
  * <li>A {@link McpClientCustomizer} to add
  * {@link AuthenticationMcpTransportContextProvider} to all sync clients.
- * <li>A {@code Customizer<McpClientOAuth2Configurer>} to apply the
+ * <li>{@link McpClientOAuth2Settings}, with the
  * {@code spring.ai.mcp.client.authorization.base-url} and
- * {@code spring.ai.mcp.client.authorization.cimd.enabled} properties to
- * {@link McpClientOAuth2Configurer}.
+ * {@code spring.ai.mcp.client.authorization.cimd.enabled} properties.
  * </ul>
  * Only enabled for {@code SYNC} clients.
  *
@@ -126,20 +124,16 @@ class McpOAuth2ClientAutoConfiguration {
 	}
 
 	/**
-	 * Applies {@link McpOAuth2ClientProperties} to every
-	 * {@link McpClientOAuth2Configurer}. Runs first, so that user-defined customizer
-	 * beans, and the customizer passed to {@code http.with(...)}, can override the
-	 * properties.
+	 * Does not back off: the auto-configuration conditions read the properties, so a
+	 * user-defined bean could disagree with them. Configure with the properties instead.
 	 */
 	@Bean
-	@Order(Ordered.HIGHEST_PRECEDENCE)
-	Customizer<McpClientOAuth2Configurer> mcpClientOAuth2PropertiesCustomizer(McpOAuth2ClientProperties properties) {
-		return configurer -> {
-			configurer.cimd(properties.getCimd().isEnabled());
-			if (StringUtils.hasText(properties.getBaseUrl())) {
-				configurer.baseUrl(properties.getBaseUrl());
-			}
-		};
+	McpClientOAuth2Settings mcpClientOAuth2ConfigurerSettings(McpOAuth2ClientProperties properties) {
+		var settings = McpClientOAuth2Settings.builder().cimdEnabled(properties.getCimd().isEnabled());
+		if (StringUtils.hasText(properties.getBaseUrl())) {
+			settings.baseUrl(properties.getBaseUrl());
+		}
+		return settings.build();
 	}
 
 }

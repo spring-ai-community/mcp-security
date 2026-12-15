@@ -22,6 +22,7 @@ import io.modelcontextprotocol.modern.client.transport.McpHttpRequestCustomizer;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
+import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Settings;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.modern.OAuth2AuthorizationCodeRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.modern.OAuth2ClientCredentialsRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.modern.OAuth2HttpClientMcpTransportCustomizer;
@@ -51,7 +52,6 @@ import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedCl
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2ClientCredentialsGrantRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.util.StringUtils;
 
 /**
  * {@link AutoConfiguration Auto-configuration} for MCP OAuth2 Client transport
@@ -117,7 +117,7 @@ class HttpClientMcpTransportAutoConfiguration {
 	@Conditional(ClientRegistrationEnabledCondition.class)
 	OAuth2HttpClientMcpTransportCustomizer oauth2HttpClientMcpTransportCustomizer(
 			ClientRegistrationRepository clientRegistrationRepository, McpOAuth2ClientManager mcpOAuth2ClientManager,
-			McpOAuth2ClientProperties properties, OAuth2AuthorizedClientService authorizedClientService,
+			McpClientOAuth2Settings settings, OAuth2AuthorizedClientService authorizedClientService,
 			ObjectProvider<OAuth2AuthorizedClientProvider> authorizedClientProvider) {
 		log.debug("Configuring OAuth2 modern transport customizer with client registration support");
 		var authorizedClientManager = HttpClientTransportAutoConfigurationSupport
@@ -125,8 +125,8 @@ class HttpClientMcpTransportAutoConfiguration {
 					authorizedClientProvider);
 		var customizer = new OAuth2HttpClientMcpTransportCustomizer(authorizedClientManager,
 				clientRegistrationRepository, mcpOAuth2ClientManager);
-		if (StringUtils.hasText(properties.getBaseUrl())) {
-			customizer.setBaseUrl(properties.getBaseUrl());
+		if (settings.getBaseUrl() != null) {
+			customizer.setBaseUrl(settings.getBaseUrl());
 		}
 		return customizer;
 	}

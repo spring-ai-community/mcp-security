@@ -26,6 +26,7 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer;
+import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Settings;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.ExactProtectedResourceValidator;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.ProtectedResourceValidator;
@@ -484,6 +485,27 @@ class McpOAuth2ClientAutoConfigurationTests {
 		this.securityContextRunner.withUserConfiguration(McpSecurityFilterChainConfiguration.class)
 			.withPropertyValues("spring.ai.mcp.client.authorization.cimd.enabled=false")
 			.run(context -> assertThat(getMetadataDocument(context).getStatus()).isEqualTo(404));
+	}
+
+	@Test
+	void mcpClientOAuth2ConfigurerSettingsDefaults() {
+		this.contextRunner.run(context -> {
+			var settings = context.getBean(McpClientOAuth2Settings.class);
+			assertThat(settings.isCimdEnabled()).isTrue();
+			assertThat(settings.getBaseUrl()).isNull();
+		});
+	}
+
+	@Test
+	void mcpClientOAuth2ConfigurerSettingsMapsProperties() {
+		this.contextRunner
+			.withPropertyValues("spring.ai.mcp.client.authorization.cimd.enabled=false",
+					"spring.ai.mcp.client.authorization.base-url=https://app.example.com")
+			.run(context -> {
+				var settings = context.getBean(McpClientOAuth2Settings.class);
+				assertThat(settings.isCimdEnabled()).isFalse();
+				assertThat(settings.getBaseUrl()).isEqualTo("https://app.example.com");
+			});
 	}
 
 	@Test

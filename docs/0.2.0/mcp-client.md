@@ -341,9 +341,10 @@ SecurityFilterChain securityFilterChain(HttpSecurity http) throws Exception {
 ```
 
 This registers a filter that serves the client metadata document at `/{registrationId}/client-id-metadata.json`, valid for any `{registrationId}`.
-With `mcp-client-security-spring-boot`, the configurer follows `spring.ai.mcp.client.authorization.cimd.enabled`
-and `spring.ai.mcp.client.authorization.base-url`. Without Spring Boot, CIMD is enabled by default; disable it with
-`mcp.cimd(false)`.
+CIMD is enabled by default; disable it with `mcp.cimd(false)`. Settings not made on the configurer fall back to the
+`McpClientOAuth2Settings` bean, if any. With `mcp-client-security-spring-boot`, that bean holds the
+`spring.ai.mcp.client.authorization.cimd.enabled` and `spring.ai.mcp.client.authorization.base-url` properties: set
+the properties, do not declare your own bean.
 
 Without Spring Boot, declare a `CimdMcpOAuth2ClientManager` bean and pass it to `OAuth2HttpClientTransportCustomizer`,
 instead of a DCR manager. To use a client ID metadata document when the authorization server supports it, and
@@ -416,10 +417,6 @@ class SecurityConfiguration {
 This filter chain must handle the HTTP requests during which users get their tokens: it redirects them to the
 authorization server and handles the callback. See
 [Obtaining tokens requires a servlet request](#obtaining-tokens-requires-a-servlet-request).
-
-`Customizer<McpClientOAuth2Configurer>` beans are applied to every `McpClientOAuth2Configurer`, in order, before
-the customizer passed to `http.with(...)`, which can override them. `mcp-client-security-spring-boot` uses this to
-apply its properties.
 
 Clients are registered with the authorization server just in time, on the first HTTP 401 from the MCP server. To
 register a client ahead of time with Dynamic Client Registration, see the

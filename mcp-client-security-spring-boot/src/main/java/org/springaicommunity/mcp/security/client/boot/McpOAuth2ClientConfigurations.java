@@ -16,6 +16,7 @@
 
 package org.springaicommunity.mcp.security.client.boot;
 
+import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Settings;
 import org.springaicommunity.mcp.security.client.sync.oauth2.McpResourceParametersConverter;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.DelegatingMcpOAuth2ClientManager;
@@ -78,10 +79,10 @@ class McpOAuth2ClientConfigurations {
 		@Bean
 		@ConditionalOnMissingBean
 		McpOAuth2ClientManager mcpOAuth2ClientManager(McpOAuth2ClientProperties properties,
-				McpClientRegistrationRepository registrationRepository,
+				McpClientOAuth2Settings settings, McpClientRegistrationRepository registrationRepository,
 				McpMetadataDiscoveryService metadataDiscoveryService, UrlValidator urlValidator,
 				ObjectProvider<DynamicClientRegistrationService> dynamicClientRegistrationService) {
-			boolean cimdEnabled = properties.getCimd().isEnabled();
+			boolean cimdEnabled = settings.isCimdEnabled();
 			boolean dcrEnabled = properties.getDynamicClientRegistration().isEnabled();
 			if (!cimdEnabled && !dcrEnabled) {
 				return new ScopeStepUpMcpOAuth2ClientManager(registrationRepository);

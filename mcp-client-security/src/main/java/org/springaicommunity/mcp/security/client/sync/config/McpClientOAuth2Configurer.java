@@ -17,7 +17,6 @@
 package org.springaicommunity.mcp.security.client.sync.config;
 
 import java.util.Map;
-import java.util.Objects;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -33,7 +32,6 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd.w
 import org.springframework.beans.factory.BeanFactoryUtils;
 import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.context.ApplicationContext;
-import org.springframework.core.ResolvableType;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -60,12 +58,8 @@ import org.springframework.util.StringUtils;
  * {@link McpResourceParametersConverter}, or use {@code mcp-client-security-spring-boot},
  * which provides one.
  * <p>
- * {@code Customizer<McpClientOAuth2Configurer>} beans are applied to this configurer when
- * it is added to {@link HttpSecurity}, in order. They run before the customizer passed to
- * {@code http.with(mcpClientOAuth2(), customizer)}, so that the latter can override them.
- * Settings made on the configurer before it is added, as in
- * {@code http.with(mcpClientOAuth2().cimd(false), customizer)}, also override them.
- * {@code mcp-client-security-spring-boot} uses this to apply its properties.
+ * When CIMD or the base URL are not set on the configurer, they default to the values of
+ * the {@link McpClientOAuth2Settings} shared object or bean, if any.
  * <p>
  * Uses the {@link OAuth2AuthorizedClientRepository} bean, if any, to store tokens after
  * authorization. MCP clients read tokens from the {@code OAuth2AuthorizedClientService}:
@@ -80,70 +74,26 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 
 	private static final int DEFAULT_MAX_AUTHORIZATION_ATTEMPTS = 3;
 
-	private static final int UNSET_MAX_AUTHORIZATION_ATTEMPTS = -1;
+	private Customizer<OAuth2ClientConfigurer<HttpSecurity>> oauth2ClientCustomizer = Customizer.withDefaults();
 
-	// Settings are null until set, so that setBuilder can tell which ones were set before
-	// the customizer beans run.
-
-	private @Nullable Customizer<OAuth2ClientConfigurer<HttpSecurity>> oauth2ClientCustomizer;
-
+	// null until set, to fall back to McpClientOAuth2Settings
 	private @Nullable Boolean cimdEnabled;
 
+	// null until set, to fall back to McpClientOAuth2Settings
 	private @Nullable String baseUrl;
 
-	private @Nullable Boolean issParameterValidation;
+	private boolean issParameterValidation = true;
 
-	// null means uncapped, so "not set" needs its own value
-	private @Nullable Integer maxAuthorizationAttempts = UNSET_MAX_AUTHORIZATION_ATTEMPTS;
-
-	/**
-	 * Apply the {@code Customizer<McpClientOAuth2Configurer>} beans.
-	 * {@code http.with(configurer, customizer)} calls this method before the customizer
-	 * passed to it, so that customizer overrides the beans. Settings made before this
-	 * method is called are kept.
-	 */
-	@Override
-	public void setBuilder(HttpSecurity http) {
-		super.setBuilder(http);
-		ApplicationContext context = http.getSharedObject(ApplicationContext.class);
-		if (context == null) {
-			return;
-		}
-		var oauth2ClientCustomizer = this.oauth2ClientCustomizer;
-		var cimdEnabled = this.cimdEnabled;
-		var baseUrl = this.baseUrl;
-		var issParameterValidation = this.issParameterValidation;
-		var maxAuthorizationAttempts = this.maxAuthorizationAttempts;
-
-		var customizerType = ResolvableType.forClassWithGenerics(Customizer.class, McpClientOAuth2Configurer.class);
-		context.<Customizer<McpClientOAuth2Configurer>>getBeanProvider(customizerType)
-			.orderedStream()
-			.forEach(customizer -> customizer.customize(this));
-
-		if (oauth2ClientCustomizer != null) {
-			this.oauth2ClientCustomizer = oauth2ClientCustomizer;
-		}
-		if (cimdEnabled != null) {
-			this.cimdEnabled = cimdEnabled;
-		}
-		if (baseUrl != null) {
-			this.baseUrl = baseUrl;
-		}
-		if (issParameterValidation != null) {
-			this.issParameterValidation = issParameterValidation;
-		}
-		if (!Objects.equals(maxAuthorizationAttempts, UNSET_MAX_AUTHORIZATION_ATTEMPTS)) {
-			this.maxAuthorizationAttempts = maxAuthorizationAttempts;
-		}
-	}
+	private @Nullable Integer maxAuthorizationAttempts = DEFAULT_MAX_AUTHORIZATION_ATTEMPTS;
 
 	@Override
 	public void init(HttpSecurity http) {
+		var settings = getSettings(http);
 		var clientRegistrationRepository = getClientRegistrationRepository(http);
 		var authorizedClientRepository = getAuthorizedClientRepository(http);
 
 		http.oauth2Client(oauth2Client -> {
-			if (!Boolean.FALSE.equals(this.issParameterValidation)) {
+			if (this.issParameterValidation) {
 				oauth2Client
 					.withObjectPostProcessor(IssuerValidatingAuthorizationCodeAuthenticationProvider.postProcessor());
 			}
@@ -173,25 +123,21 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 				oauth2Client.authorizedClientRepository(authorizedClientRepository);
 			}
 
-			if (this.oauth2ClientCustomizer != null) {
-				this.oauth2ClientCustomizer.customize(oauth2Client);
-			}
+			this.oauth2ClientCustomizer.customize(oauth2Client);
 		});
 
-		Integer maxAuthorizationAttempts = this.maxAuthorizationAttempts;
-		if (Objects.equals(maxAuthorizationAttempts, UNSET_MAX_AUTHORIZATION_ATTEMPTS)) {
-			maxAuthorizationAttempts = DEFAULT_MAX_AUTHORIZATION_ATTEMPTS;
-		}
-		if (maxAuthorizationAttempts != null) {
-			var authorizationAttemptsFilter = new AuthorizationAttemptsFilter(maxAuthorizationAttempts);
+		if (this.maxAuthorizationAttempts != null) {
+			var authorizationAttemptsFilter = new AuthorizationAttemptsFilter(this.maxAuthorizationAttempts);
 			http.addFilterAfter(postProcess(authorizationAttemptsFilter),
 					OAuth2AuthorizationRequestRedirectFilter.class);
 		}
 
-		if (!Boolean.FALSE.equals(this.cimdEnabled)) {
+		boolean cimdEnabled = (this.cimdEnabled != null) ? this.cimdEnabled : settings.isCimdEnabled();
+		if (cimdEnabled) {
 			var cimdEndpointFilter = new OAuth2CimdEndpointFilter();
-			if (this.baseUrl != null) {
-				cimdEndpointFilter.setBaseUrl(this.baseUrl);
+			String baseUrl = (this.baseUrl != null) ? this.baseUrl : settings.getBaseUrl();
+			if (baseUrl != null) {
+				cimdEndpointFilter.setBaseUrl(baseUrl);
 			}
 			http.addFilterBefore(postProcess(cimdEndpointFilter), ExceptionTranslationFilter.class);
 		}
@@ -279,6 +225,18 @@ public class McpClientOAuth2Configurer extends AbstractHttpConfigurer<McpClientO
 				"maxAuthorizationAttempts must be greater than 0");
 		this.maxAuthorizationAttempts = maxAuthorizationAttempts;
 		return this;
+	}
+
+	private McpClientOAuth2Settings getSettings(HttpSecurity http) {
+		McpClientOAuth2Settings settings = http.getSharedObject(McpClientOAuth2Settings.class);
+		if (settings == null) {
+			settings = getOptionalBean(http, McpClientOAuth2Settings.class);
+			if (settings == null) {
+				settings = McpClientOAuth2Settings.builder().build();
+			}
+			http.setSharedObject(McpClientOAuth2Settings.class, settings);
+		}
+		return settings;
 	}
 
 	private ClientRegistrationRepository getClientRegistrationRepository(HttpSecurity http) {
