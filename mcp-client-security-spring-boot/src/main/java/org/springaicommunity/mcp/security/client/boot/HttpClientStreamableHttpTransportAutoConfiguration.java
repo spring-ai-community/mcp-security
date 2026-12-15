@@ -18,10 +18,12 @@ package org.springaicommunity.mcp.security.client.boot;
 import io.modelcontextprotocol.client.transport.HttpClientStreamableHttpTransport;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Settings;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2AuthorizationCodeSyncHttpRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2ClientCredentialsSyncHttpRequestCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.http.client.OAuth2HttpClientTransportCustomizer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
+
 import org.springframework.ai.mcp.client.common.autoconfigure.properties.McpClientCommonProperties;
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
 import org.springframework.beans.factory.ObjectProvider;
@@ -43,7 +45,6 @@ import org.springframework.security.oauth2.client.RefreshTokenOAuth2AuthorizedCl
 import org.springframework.security.oauth2.client.endpoint.OAuth2AccessTokenResponseClient;
 import org.springframework.security.oauth2.client.endpoint.OAuth2ClientCredentialsGrantRequest;
 import org.springframework.security.oauth2.client.registration.ClientRegistrationRepository;
-import org.springframework.util.StringUtils;
 
 /**
  * {@link AutoConfiguration Auto-configuration} for MCP OAuth2 Client transport
@@ -96,7 +97,7 @@ class HttpClientStreamableHttpTransportAutoConfiguration {
 	@Conditional(ClientRegistrationEnabledCondition.class)
 	OAuth2HttpClientTransportCustomizer oauth2HttpClientTransportCustomizer(
 			ClientRegistrationRepository clientRegistrationRepository, McpOAuth2ClientManager mcpOAuth2ClientManager,
-			McpOAuth2ClientProperties properties, OAuth2AuthorizedClientService authorizedClientService,
+			McpClientOAuth2Settings settings, OAuth2AuthorizedClientService authorizedClientService,
 			ObjectProvider<OAuth2AuthorizedClientProvider> authorizedClientProvider) {
 		log.debug("Configuring OAuth2 transport customizer with client registration support");
 		var authorizedClientManager = HttpClientTransportAutoConfigurationSupport
@@ -104,8 +105,8 @@ class HttpClientStreamableHttpTransportAutoConfiguration {
 					authorizedClientProvider);
 		var customizer = new OAuth2HttpClientTransportCustomizer(authorizedClientManager, clientRegistrationRepository,
 				mcpOAuth2ClientManager);
-		if (StringUtils.hasText(properties.getBaseUrl())) {
-			customizer.setBaseUrl(properties.getBaseUrl());
+		if (settings.getBaseUrl() != null) {
+			customizer.setBaseUrl(settings.getBaseUrl());
 		}
 		return customizer;
 	}

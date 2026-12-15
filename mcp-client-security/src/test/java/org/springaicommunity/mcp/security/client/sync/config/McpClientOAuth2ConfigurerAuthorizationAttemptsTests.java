@@ -185,12 +185,6 @@ class McpClientOAuth2ConfigurerAuthorizationAttemptsTests {
 	@EnableWebSecurity
 	static class UncappedConfiguration {
 
-		// Set before http.with(), so it takes precedence over this bean
-		@Bean
-		Customizer<McpClientOAuth2Configurer> maxAuthorizationAttemptsCustomizer() {
-			return mcp -> mcp.maxAuthorizationAttempts(5);
-		}
-
 		@Bean
 		SecurityFilterChain securityFilterChain(HttpSecurity http) {
 			return http.authorizeHttpRequests(authorize -> authorize.anyRequest().permitAll())

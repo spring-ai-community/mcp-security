@@ -23,7 +23,6 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.core.annotation.Order;
 import org.springframework.mock.web.MockServletContext;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -79,61 +78,48 @@ class McpClientOAuth2ConfigurerCimdTests {
 	}
 
 	@Test
-	void appliesCustomizerBeans() throws Exception {
-		mvc(DefaultSecurityConfiguration.class, BaseUrlCustomizerConfiguration.class)
-			.perform(get(METADATA_DOCUMENT_PATH))
+	void usesSettingsBaseUrl() throws Exception {
+		mvc(DefaultSecurityConfiguration.class, BaseUrlSettingsConfiguration.class).perform(get(METADATA_DOCUMENT_PATH))
 			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.client_id").value("https://bean.example.com" + METADATA_DOCUMENT_PATH));
+			.andExpect(jsonPath("$.client_id").value("https://settings.example.com" + METADATA_DOCUMENT_PATH));
 	}
 
 	@Test
-	void appliesCustomizerBeansInOrder() throws Exception {
-		// registered in reverse order, to check that @Order wins
-		mvc(DefaultSecurityConfiguration.class, LaterBaseUrlCustomizerConfiguration.class,
-				BaseUrlCustomizerConfiguration.class)
-			.perform(get(METADATA_DOCUMENT_PATH))
-			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.client_id").value("https://later.example.com" + METADATA_DOCUMENT_PATH));
-	}
-
-	@Test
-	void customizerBeanDisablesCimd() throws Exception {
-		mvc(DefaultSecurityConfiguration.class, CimdDisabledCustomizerConfiguration.class)
+	void settingsDisableCimd() throws Exception {
+		mvc(DefaultSecurityConfiguration.class, CimdDisabledSettingsConfiguration.class)
 			.perform(get(METADATA_DOCUMENT_PATH))
 			.andExpect(status().isNotFound());
 	}
 
 	@Test
-	void securityFilterChainCustomizerOverridesCustomizerBeans() throws Exception {
-		mvc(OverridingSecurityConfiguration.class, CimdDisabledCustomizerConfiguration.class,
-				BaseUrlCustomizerConfiguration.class)
+	void usesSettingsSharedObject() throws Exception {
+		mvc(SharedObjectSettingsSecurityConfiguration.class, CimdDisabledSettingsConfiguration.class)
+			.perform(get(METADATA_DOCUMENT_PATH))
+			.andExpect(status().isOk())
+			.andExpect(jsonPath("$.client_id").value("https://shared.example.com" + METADATA_DOCUMENT_PATH));
+	}
+
+	@Test
+	void securityFilterChainCustomizerOverridesSettings() throws Exception {
+		mvc(OverridingSecurityConfiguration.class, CimdDisabledSettingsConfiguration.class)
 			.perform(get(METADATA_DOCUMENT_PATH))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.client_id").value("https://chain.example.com" + METADATA_DOCUMENT_PATH));
 	}
 
 	@Test
-	void configurerSettingsOverrideCustomizerBeans() throws Exception {
-		mvc(PreconfiguredSecurityConfiguration.class, CimdDisabledCustomizerConfiguration.class,
-				BaseUrlCustomizerConfiguration.class)
+	void configurerSettingsOverrideSettings() throws Exception {
+		mvc(PreconfiguredSecurityConfiguration.class, CimdDisabledSettingsConfiguration.class)
 			.perform(get(METADATA_DOCUMENT_PATH))
 			.andExpect(status().isOk())
 			.andExpect(jsonPath("$.client_id").value("https://preconfigured.example.com" + METADATA_DOCUMENT_PATH));
 	}
 
 	@Test
-	void configurerSettingsOverrideCustomizerBeansWhenCimdDisabled() throws Exception {
-		mvc(PreconfiguredCimdDisabledSecurityConfiguration.class, CimdEnabledCustomizerConfiguration.class)
+	void configurerSettingsOverrideSettingsWhenCimdDisabled() throws Exception {
+		mvc(PreconfiguredCimdDisabledSecurityConfiguration.class, BaseUrlSettingsConfiguration.class)
 			.perform(get(METADATA_DOCUMENT_PATH))
 			.andExpect(status().isNotFound());
-	}
-
-	@Test
-	void ignoresCustomizerBeansOfOtherTypes() throws Exception {
-		mvc(DefaultSecurityConfiguration.class, OtherCustomizersConfiguration.class)
-			.perform(get(METADATA_DOCUMENT_PATH))
-			.andExpect(status().isOk())
-			.andExpect(jsonPath("$.client_id").value("http://localhost" + METADATA_DOCUMENT_PATH));
 	}
 
 	private MockMvc mvc(Class<?>... configurations) {
@@ -188,33 +174,36 @@ class McpClientOAuth2ConfigurerCimdTests {
 	}
 
 	@Configuration
-	static class BaseUrlCustomizerConfiguration {
+	@EnableWebSecurity
+	static class SharedObjectSettingsSecurityConfiguration {
 
 		@Bean
-		@Order(0)
-		Customizer<McpClientOAuth2Configurer> baseUrlCustomizer() {
-			return mcp -> mcp.baseUrl("https://bean.example.com");
+		SecurityFilterChain securityFilterChain(HttpSecurity http) {
+			http.setSharedObject(McpClientOAuth2Settings.class,
+					McpClientOAuth2Settings.builder().baseUrl("https://shared.example.com").build());
+			return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
+				.with(McpClientOAuth2Configurer.mcpClientOAuth2(), Customizer.withDefaults())
+				.build();
 		}
 
 	}
 
 	@Configuration
-	static class LaterBaseUrlCustomizerConfiguration {
+	static class BaseUrlSettingsConfiguration {
 
 		@Bean
-		@Order(1)
-		Customizer<McpClientOAuth2Configurer> laterBaseUrlCustomizer() {
-			return mcp -> mcp.baseUrl("https://later.example.com");
+		McpClientOAuth2Settings settings() {
+			return McpClientOAuth2Settings.builder().baseUrl("https://settings.example.com").build();
 		}
 
 	}
 
 	@Configuration
-	static class CimdDisabledCustomizerConfiguration {
+	static class CimdDisabledSettingsConfiguration {
 
 		@Bean
-		Customizer<McpClientOAuth2Configurer> cimdDisabledCustomizer() {
-			return mcp -> mcp.cimd(false);
+		McpClientOAuth2Settings settings() {
+			return McpClientOAuth2Settings.builder().cimdEnabled(false).build();
 		}
 
 	}
@@ -243,37 +232,6 @@ class McpClientOAuth2ConfigurerCimdTests {
 			return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
 				.with(McpClientOAuth2Configurer.mcpClientOAuth2().cimd(false), Customizer.withDefaults())
 				.build();
-		}
-
-	}
-
-	@Configuration
-	static class CimdEnabledCustomizerConfiguration {
-
-		@Bean
-		Customizer<McpClientOAuth2Configurer> cimdEnabledCustomizer() {
-			return mcp -> mcp.cimd(true);
-		}
-
-	}
-
-	@Configuration
-	static class OtherCustomizersConfiguration {
-
-		@Bean
-		@SuppressWarnings("rawtypes")
-		Customizer rawCustomizer() {
-			return (Customizer<HttpSecurity>) http -> http.getSharedObjects();
-		}
-
-		@Bean
-		Customizer<?> wildcardCustomizer() {
-			return (Customizer<HttpSecurity>) http -> http.getSharedObjects();
-		}
-
-		@Bean
-		Customizer<HttpSecurity> httpSecurityCustomizer() {
-			return http -> http.getSharedObjects();
 		}
 
 	}
