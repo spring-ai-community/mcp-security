@@ -85,7 +85,8 @@ This is all you need. The auto-configuration module sets up the following beans:
 - `McpClientRegistrationRepository`: a `ClientRegistrationRepository` that also tracks the associated MCP resource
   identifier
 - `McpOAuth2ClientManager`: manages Dynamic Client Registration (DCR) and scope step-up
-- `UrlValidator`, `McpMetadataDiscoveryService` and `DynamicClientRegistrationService`: infrastructure for DCR
+- `UrlValidator`, `ProtectedResourceValidator`, `McpMetadataDiscoveryService` and `DynamicClientRegistrationService`:
+  infrastructure for DCR. See [Protected Resource Metadata validation](#protected-resource-metadata-validation).
 - `RefreshTokenOAuth2AuthorizedClientProvider` and
   `OAuth2AccessTokenResponseClient<OAuth2ClientCredentialsGrantRequest>`: add the MCP server's `resource=` parameter to
   refresh token and client credentials token requests.
@@ -302,6 +303,18 @@ property:
 ```properties
 spring.ai.mcp.client.authorization.allow-loopback-addresses=true
 ```
+
+### Protected Resource Metadata validation
+
+`McpMetadataDiscoveryService` tries the Protected Resource Metadata URLs in order: the `resource_metadata` URL from the
+`WWW-Authenticate` challenge, the well-known URL with the MCP server path, then the well-known URL at the root. It uses
+the first document it finds, and fails when that document does not pass the `ProtectedResourceValidator`.
+
+The default, `ExactProtectedResourceValidator`, follows
+[RFC 9728 §3.3](https://datatracker.ietf.org/doc/html/rfc9728#section-3.3): the `resource` must be the MCP server URL,
+or its origin for the root well-known URL. Values are compared as strings. To accept other values, for example a
+`resource` that is a prefix of the MCP server URL, provide your own `ProtectedResourceValidator` bean. It receives
+the MCP server URL, the metadata URL, how that URL was obtained (`ResourceMetadataSource`) and the document.
 
 ## Client ID Metadata Document (CIMD)
 

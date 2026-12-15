@@ -16,7 +16,7 @@
 
 package org.springaicommunity.mcp.security.client.sync.oauth2.metadata;
 
-import java.util.Collection;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
@@ -30,6 +30,7 @@ import org.springaicommunity.mcp.security.common.url.UrlValidator;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.core.convert.TypeDescriptor;
 import org.springframework.security.oauth2.core.converter.ClaimConversionService;
+import org.springframework.util.Assert;
 import org.springframework.web.client.HttpClientErrorException;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.util.UriComponentsBuilder;
@@ -55,6 +56,8 @@ public class McpMetadataDiscoveryService {
 	private final RestClient restClient;
 
 	private final UrlValidator urlValidator;
+
+	private ProtectedResourceValidator protectedResourceValidator = new ExactProtectedResourceValidator();
 
 	private static final String WELL_KNOWN_PATH_SEGMENT = "/.well-known/oauth-protected-resource";
 
@@ -113,55 +116,37 @@ public class McpMetadataDiscoveryService {
 		return getMcpMetadata(mcpServerUrl, wwwAuthenticateParameters);
 	}
 
+	/**
+	 * Get full MCP Server metadata. Uses the first Protected Resource Metadata document
+	 * found, and throws when it does not pass the {@link ProtectedResourceValidator}.
+	 */
 	public McpMetadata getMcpMetadata(String mcpServerUrl,
 			@Nullable WwwAuthenticateParameters wwwAuthenticateParameters) {
-		ProtectedResourceMetadata metadata = null;
-		if (wwwAuthenticateParameters != null) {
-			metadata = getProtectedResourceMetadata(wwwAuthenticateParameters.getResourceMetadata());
-			if (metadata != null && !metadata.resource().equals(mcpServerUrl)) {
-				throw new IllegalStateException("Resource identifier [%s] does not match MCP Server url [%s]"
-					.formatted(metadata.resource(), mcpServerUrl));
-			}
-		}
 		var rootUrl = UriComponentsBuilder.fromUriString(mcpServerUrl).replacePath(null).toUriString();
 		var path = UriComponentsBuilder.fromUriString(mcpServerUrl).build().getPath();
-		if (metadata == null) {
-			var candidateUrl = computeWellKnownProtectedResourceUrl(rootUrl, path);
-			metadata = getProtectedResourceMetadata(candidateUrl);
-			if (metadata != null && !metadata.resource().equals(mcpServerUrl)) {
-				throw new IllegalStateException("Resource identifier [%s] does not match MCP Server url [%s]"
-					.formatted(metadata.resource(), mcpServerUrl));
-			}
+		var candidates = new ArrayList<Candidate>();
+		if (wwwAuthenticateParameters != null) {
+			candidates.add(new Candidate(wwwAuthenticateParameters.getResourceMetadata(),
+					ResourceMetadataSource.WWW_AUTHENTICATE));
 		}
-		if (metadata == null) {
-			var candidateUrl = computeWellKnownProtectedResourceUrl(rootUrl, null);
-			metadata = getProtectedResourceMetadata(candidateUrl);
-			if (metadata != null && !metadata.resource().equals(rootUrl)) {
-				throw new IllegalStateException("Resource identifier [%s] does not match MCP Server root url [%s]"
-					.formatted(metadata.resource(), mcpServerUrl));
-			}
-		}
-		if (metadata == null) {
-			throw new IllegalStateException("Could not find protected resource metadata");
-		}
-		return new McpMetadata(wwwAuthenticateParameters, metadata);
-	}
+		candidates.add(new Candidate(computeWellKnownProtectedResourceUrl(rootUrl, path),
+				ResourceMetadataSource.WELL_KNOWN_PATH));
+		candidates.add(new Candidate(computeWellKnownProtectedResourceUrl(rootUrl, null),
+				ResourceMetadataSource.WELL_KNOWN_ROOT));
 
-	/**
-	 * Get Protected Resource Metadata document.
-	 * @param mcpServerUrl The URL of the MCP server, used for validation
-	 * @param resourceMetadataUrlCandidates The URLs from which to fetch the document
-	 * @return The Protected Resource Metadata document
-	 */
-	public ProtectedResourceMetadata getProtectedResourceMetadata(String mcpServerUrl,
-			Collection<String> resourceMetadataUrlCandidates) {
-		for (var protectedResourceMetadataUrl : resourceMetadataUrlCandidates) {
-			var prm = getProtectedResourceMetadata(protectedResourceMetadataUrl);
-			if (prm != null) {
-				if (mcpServerUrl.startsWith(prm.resource())) {
-					return prm;
-				}
-				log.debug("Resource identifier [{}] does not match MCP Server url [{}]", prm.resource(), mcpServerUrl);
+		for (var candidate : candidates) {
+			var resourceMetadataUrl = candidate.url();
+			var metadata = getProtectedResourceMetadata(resourceMetadataUrl);
+			if (metadata == null) {
+				continue;
+			}
+			try {
+				this.protectedResourceValidator.validate(new ProtectedResourceValidationContext(mcpServerUrl,
+						resourceMetadataUrl, candidate.source(), metadata));
+				return new McpMetadata(wwwAuthenticateParameters, metadata);
+			}
+			catch (InvalidResourceException ex) {
+				throw new IllegalStateException(ex.getMessage(), ex);
 			}
 		}
 		throw new IllegalStateException("Could not find protected resource metadata");
@@ -169,6 +154,9 @@ public class McpMetadataDiscoveryService {
 
 	/**
 	 * Get Protected Resource Metadata document.
+	 * <p>
+	 * The document is not validated: callers MUST validate it, for example with a
+	 * {@link ProtectedResourceValidator}, before using it.
 	 * @param resourceMetadataUrl The URL from which to fetch the document
 	 * @return The Protected Resource Metadata document
 	 */
@@ -214,6 +202,19 @@ public class McpMetadataDiscoveryService {
 			.replacePath(null)
 			.replacePath(WELL_KNOWN_PATH_SEGMENT + path)
 			.toUriString();
+	}
+
+	private record Candidate(String url, ResourceMetadataSource source) {
+
+	}
+
+	/**
+	 * Set the validator for Protected Resource Metadata documents. Defaults to
+	 * {@link ExactProtectedResourceValidator}.
+	 */
+	public void setProtectedResourceValidator(ProtectedResourceValidator protectedResourceValidator) {
+		Assert.notNull(protectedResourceValidator, "protectedResourceValidator cannot be null");
+		this.protectedResourceValidator = protectedResourceValidator;
 	}
 
 }

@@ -26,7 +26,9 @@ import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer;
+import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.ExactProtectedResourceValidator;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
+import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.ProtectedResourceValidator;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.DelegatingMcpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.cimd.CimdMcpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DcrMcpOAuth2ClientManager;
@@ -111,6 +113,9 @@ class McpOAuth2ClientAutoConfigurationTests {
 	@Test
 	void defaults() {
 		this.contextRunner.run(context -> {
+			assertThat(context).hasSingleBean(ProtectedResourceValidator.class)
+				.getBean(ProtectedResourceValidator.class)
+				.isInstanceOf(ExactProtectedResourceValidator.class);
 			assertThat(context).hasSingleBean(McpMetadataDiscoveryService.class);
 			assertThat(context).doesNotHaveBean(DynamicClientRegistrationService.class);
 			assertThat(context).hasSingleBean(ClientRegistrationRepository.class)
@@ -229,6 +234,16 @@ class McpOAuth2ClientAutoConfigurationTests {
 			assertThat(context).hasSingleBean(McpMetadataDiscoveryService.class);
 			assertThat(context.getBean(McpMetadataDiscoveryService.class))
 				.isSameAs(context.getBean(CustomMetadataDiscoveryServiceConfiguration.class).customService);
+		});
+	}
+
+	@Test
+	void customProtectedResourceValidator() {
+		this.contextRunner.withUserConfiguration(CustomProtectedResourceValidatorConfiguration.class).run(context -> {
+			var validator = context.getBean(CustomProtectedResourceValidatorConfiguration.class).customValidator;
+			assertThat(context).hasSingleBean(ProtectedResourceValidator.class);
+			assertThat(context.getBean(McpMetadataDiscoveryService.class)).extracting("protectedResourceValidator")
+				.isSameAs(validator);
 		});
 	}
 
@@ -584,6 +599,19 @@ class McpOAuth2ClientAutoConfigurationTests {
 		@Bean
 		McpMetadataDiscoveryService mcpMetadataDiscoveryService() {
 			return this.customService;
+		}
+
+	}
+
+	@Configuration
+	static class CustomProtectedResourceValidatorConfiguration {
+
+		final ProtectedResourceValidator customValidator = context -> {
+		};
+
+		@Bean
+		ProtectedResourceValidator protectedResourceValidator() {
+			return this.customValidator;
 		}
 
 	}

@@ -19,7 +19,9 @@ package org.springaicommunity.mcp.security.client.boot;
 import io.modelcontextprotocol.client.McpClient;
 import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransportContextProvider;
 import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer;
+import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.ExactProtectedResourceValidator;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
+import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.ProtectedResourceValidator;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpOAuth2ClientManager;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.DynamicClientRegistrationService;
@@ -51,8 +53,8 @@ import org.springframework.util.StringUtils;
  * <ul>
  * <li>{@link McpClientRegistrationRepository}, with the registrations from
  * {@code spring.security.oauth2.client.registration}
- * <li>{@link UrlValidator}, {@link McpMetadataDiscoveryService} and
- * {@link DynamicClientRegistrationService}
+ * <li>{@link UrlValidator}, {@link ProtectedResourceValidator},
+ * {@link McpMetadataDiscoveryService} and {@link DynamicClientRegistrationService}
  * <li>{@link McpOAuth2ClientManager}: Client ID Metadata Documents (CIMD), enabled by
  * default, and dynamic client registration (DCR), disabled by default. When both are
  * enabled, CIMD is tried first.
@@ -91,8 +93,17 @@ class McpOAuth2ClientAutoConfiguration {
 
 	@Bean
 	@ConditionalOnMissingBean
-	McpMetadataDiscoveryService mcpMetadataDiscoveryService(UrlValidator urlValidator) {
-		return new McpMetadataDiscoveryService(urlValidator);
+	ProtectedResourceValidator protectedResourceValidator() {
+		return new ExactProtectedResourceValidator();
+	}
+
+	@Bean
+	@ConditionalOnMissingBean
+	McpMetadataDiscoveryService mcpMetadataDiscoveryService(UrlValidator urlValidator,
+			ProtectedResourceValidator protectedResourceValidator) {
+		var discoveryService = new McpMetadataDiscoveryService(urlValidator);
+		discoveryService.setProtectedResourceValidator(protectedResourceValidator);
+		return discoveryService;
 	}
 
 	@Bean

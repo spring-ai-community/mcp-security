@@ -162,6 +162,14 @@ The registration ID, here `my-mcp-server`, must match the one the transport cust
 `baseUrl(...)`, and the `UrlValidator` passed to the client manager replaces `urlValidator(...)`. With
 `mcp-client-security-spring-boot`, the `UrlValidator` and `McpMetadataDiscoveryService` beans are auto-configured.
 
+### `McpMetadataDiscoveryService#getProtectedResourceMetadata(String, Collection<String>)` is removed
+
+It accepted the first document whose `resource` was a string prefix of the MCP server URL. Use `getMcpMetadata(...)`,
+which validates the document with a `ProtectedResourceValidator`, see
+[Protected Resource Metadata validation](0.2.0/mcp-client.md#protected-resource-metadata-validation). To fetch a
+document from a known URL, call `getProtectedResourceMetadata(String)`: it does not validate the document, so validate it
+before using it.
+
 ### New: modern protocol (`2026-07-28`)
 
 Nothing to migrate. With Spring AI 2.1+, connections with
