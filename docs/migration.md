@@ -43,6 +43,29 @@ This applies to every protocol version, legacy and modern, with `HttpClient` and
   `OAuth2AuthorizedClientManager` still uses all the provider beans. See
   [Refresh tokens and client credentials](0.2.0/mcp-client.md#refresh-tokens-and-client-credentials).
 
+### Authorization server: consent is required for clients that request no scopes
+
+In 0.1.15, `mcp-authorization-server` skipped the consent page when the authorization request had no scopes, or only
+`openid`. Now, clients that require consent, which includes all DCR and CIMD clients, always get a consent page. A
+remembered consent is only reused for the same redirect endpoint, so users approve existing clients once more after the
+upgrade. See [Consent](0.2.0/authorization-server.md#consent).
+
+The consent page is served at `/oauth2/consent`. If you define your own `SecurityFilterChain` with a security matcher
+built from `OAuth2AuthorizationServerConfigurer#getEndpointsMatcher()`, use
+`McpAuthorizationServerConfigurer#getEndpointsMatcher()` instead. Otherwise, the consent page is not found and users
+cannot approve clients:
+
+```java
+.with(McpAuthorizationServerConfigurer.mcpAuthorizationServer(), mcp -> http.securityMatcher(
+        new OrRequestMatcher(mcp.getEndpointsMatcher(),
+                PathPatternRequestMatcher.withDefaults().matcher("/.well-known/openid-configuration"))))
+```
+
+If you use your own consent page, set it with `McpAuthorizationServerConfigurer#consentPage(String)` instead of
+`authorizationEndpoint.consentPage(...)`, and post `consent_approved=true`
+(`McpConsentPageFilter.CONSENT_APPROVED_PARAMETER`) when the user approves. See
+[Custom consent page](0.2.0/authorization-server.md#custom-consent-page).
+
 ### Hybrid flows are removed
 
 `OAuth2HybridSyncHttpRequestCustomizer` and `McpOAuth2HybridExchangeFilterFunction` are removed. Use

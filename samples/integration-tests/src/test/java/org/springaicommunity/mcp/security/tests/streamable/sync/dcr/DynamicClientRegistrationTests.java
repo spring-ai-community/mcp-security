@@ -14,7 +14,6 @@ import org.htmlunit.WebClient;
 import org.htmlunit.WebRequest;
 import org.htmlunit.WebResponse;
 import org.htmlunit.html.HtmlButton;
-import org.htmlunit.html.HtmlCheckBoxInput;
 import org.htmlunit.html.HtmlInput;
 import org.htmlunit.html.HtmlPage;
 import org.htmlunit.util.WebConnectionWrapper;
@@ -218,10 +217,7 @@ class DynamicClientRegistrationTests {
 			.build()) {
 			inMemoryMcpClientRepository.addClient(clientName, client);
 			var toolUrl = "http://localhost:" + port + "/tool/call?clientName=" + clientName + "&toolName=greeter";
-			HtmlPage consent = webClient.getPage(toolUrl);
-			consent.<HtmlCheckBoxInput>querySelector("input[name=scope][value='mcp:read']").setChecked(true);
-			consent.<HtmlCheckBoxInput>querySelector("input[name=scope][value='offline_access']").setChecked(true);
-			Page response = consent.<HtmlButton>querySelector("#submit-consent").click();
+			Page response = webClient.getPage(toolUrl);
 
 			var authorizedClient = authorizedClientService.get(registrationId);
 			assertThat(authorizedClient).isNotNull();

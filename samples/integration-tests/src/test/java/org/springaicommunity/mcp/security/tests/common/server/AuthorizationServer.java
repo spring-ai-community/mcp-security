@@ -39,6 +39,7 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.OAuth2AuthenticationException;
 import org.springframework.security.oauth2.core.OAuth2Error;
 import org.springframework.security.oauth2.core.endpoint.OAuth2ParameterNames;
+import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationProvider;
 import org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.web.authentication.OAuth2AccessTokenResponseAuthenticationSuccessHandler;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
@@ -73,7 +74,14 @@ public class AuthorizationServer {
 							.scope("offline_access")
 							.claim("client_id_metadata_document_supported", true)))
 					.tokenEndpoint(endpoint -> endpoint.accessTokenResponseHandler(tokenResponseHandler)
-						.accessTokenRequestConverter(rejectMissingResource())));
+						.accessTokenRequestConverter(rejectMissingResource()))
+					.clientRegistrationEndpoint(
+							endpoint -> endpoint.authenticationProviders(providers -> providers.forEach(provider -> {
+								if (provider instanceof OAuth2ClientRegistrationAuthenticationProvider registrationProvider) {
+									registrationProvider.setRegisteredClientConverter(
+											new ConsentNotRequiredRegisteredClientConverter());
+								}
+							}))));
 			})
 			.formLogin(Customizer.withDefaults())
 			// MCP inspector
@@ -120,6 +128,7 @@ public class AuthorizationServer {
 		cimdRepository.setMetadataDocumentResolver(resolver);
 		cimdRepository.setMetadataValidator(new DefaultClientMetadataValidator(new DefaultUrlValidator(true)));
 		cimdRepository.setClientIdUrlValidator(new ClientIdUrlValidator(true));
+		cimdRepository.setRegisteredClientConverter(new ConsentNotRequiredRegisteredClientConverter());
 		var dcrRepository = new InMemoryRegisteredClientRepository(mapper.asRegisteredClients());
 		return new DelegatingRegisteredClientRepository(List.of(cimdRepository, dcrRepository), dcrRepository);
 	}

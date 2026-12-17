@@ -25,11 +25,13 @@ import java.util.function.Consumer;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
 import org.jspecify.annotations.Nullable;
+import org.springaicommunity.mcp.security.authorizationserver.config.consent.McpConsentPageFilter;
 
 import org.springframework.beans.factory.BeanFactoryUtils;
 import org.springframework.beans.factory.NoUniqueBeanDefinitionException;
 import org.springframework.context.ApplicationContext;
 import org.springframework.core.ResolvableType;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -38,10 +40,15 @@ import org.springframework.security.config.annotation.web.configurers.oauth2.ser
 import org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.OAuth2AuthorizationServerConfigurer;
 import org.springframework.security.oauth2.core.OAuth2Token;
 import org.springframework.security.oauth2.jwt.NimbusJwtEncoder;
+import org.springframework.security.oauth2.server.authorization.InMemoryOAuth2AuthorizationConsentService;
+import org.springframework.security.oauth2.server.authorization.InMemoryOAuth2AuthorizationService;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationConsentService;
+import org.springframework.security.oauth2.server.authorization.OAuth2AuthorizationService;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationContext;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationContext;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationValidator;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.mcp.token.ResourceIdentifierAudienceTokenCustomizer;
 import org.springframework.security.oauth2.server.authorization.token.DelegatingOAuth2TokenGenerator;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
@@ -49,8 +56,11 @@ import org.springframework.security.oauth2.server.authorization.token.JwtGenerat
 import org.springframework.security.oauth2.server.authorization.token.OAuth2RefreshTokenGenerator;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenGenerator;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.authentication.HttpStatusEntryPoint;
+import org.springframework.security.web.authentication.ui.DefaultResourcesFilter;
 import org.springframework.security.web.servlet.util.matcher.PathPatternRequestMatcher;
+import org.springframework.security.web.util.matcher.RequestMatcher;
 import org.springframework.util.Assert;
 import org.springframework.util.StringUtils;
 
@@ -73,6 +83,13 @@ public class McpAuthorizationServerConfigurer
 	private Consumer<OAuth2ClientRegistrationAuthenticationContext> clientRegistrationValidator = new OAuth2ClientRegistrationAuthenticationValidator();
 
 	private Consumer<OAuth2AuthorizationCodeRequestAuthenticationContext> authorizationCodeRequestValidator = new OAuth2AuthorizationCodeRequestAuthenticationValidator();
+
+	private @Nullable String consentPage;
+
+	private final RequestMatcher stylesheetMatcher = PathPatternRequestMatcher.withDefaults()
+		.matcher(HttpMethod.GET, "/default-ui.css");
+
+	private @Nullable RequestMatcher authorizationServerEndpointsMatcher;
 
 	public static McpAuthorizationServerConfigurer mcpAuthorizationServer() {
 		return new McpAuthorizationServerConfigurer();
@@ -139,6 +156,33 @@ public class McpAuthorizationServerConfigurer
 		return this;
 	}
 
+	/**
+	 * Use your own consent page instead of the default one, served at
+	 * {@code /oauth2/consent}. When the user approves, the page must post
+	 * {@link McpConsentPageFilter#CONSENT_APPROVED_PARAMETER} as {@code true}, otherwise
+	 * the authorization request is denied.
+	 * @param consentPage the URI of the consent page
+	 * @return The {@link McpAuthorizationServerConfigurer} for further configuration.
+	 */
+	public McpAuthorizationServerConfigurer consentPage(String consentPage) {
+		Assert.hasText(consentPage, "consentPage cannot be empty");
+		this.consentPage = consentPage;
+		return this;
+	}
+
+	/**
+	 * Matches the authorization server endpoints, and the default consent page and its
+	 * stylesheet. It does not match a custom {@link #consentPage(String)}. Use it as the
+	 * security matcher of the filter chain.
+	 * @return the request matcher
+	 */
+	public RequestMatcher getEndpointsMatcher() {
+		return request -> (this.authorizationServerEndpointsMatcher != null
+				&& this.authorizationServerEndpointsMatcher.matches(request))
+				|| (this.consentPage == null && (McpConsentPageFilter.REQUEST_MATCHER.matches(request)
+						|| this.stylesheetMatcher.matches(request)));
+	}
+
 	@Override
 	public void init(HttpSecurity http) {
 		http.authorizeHttpRequests(authz -> {
@@ -146,9 +190,12 @@ public class McpAuthorizationServerConfigurer
 				authz.withObjectPostProcessor(McpOpenClientRegistryAuthorizationManager.postProcessor());
 			}
 		}).oauth2AuthorizationServer(authServer -> {
-			authServer.addObjectPostProcessor(McpNoScopeClientConsentNotRequired.postProcessor());
+			authServer
+				.addObjectPostProcessor(new McpAuthorizationConsentPostProcessor(() -> getAuthorizationService(http)));
+			this.authorizationServerEndpointsMatcher = authServer.getEndpointsMatcher();
 			authServer.authorizationEndpoint(authorizationEndpoint -> authorizationEndpoint
-				.authorizationCodeRequestAuthenticationValidator(this.authorizationCodeRequestValidator));
+				.authorizationCodeRequestAuthenticationValidator(this.authorizationCodeRequestValidator)
+				.consentPage((this.consentPage != null) ? this.consentPage : McpConsentPageFilter.CONSENT_PAGE_URI));
 			authServer.addObjectPostProcessor(
 					new McpClientRegistrationValidatorPostProcessor(this.clientRegistrationValidator));
 			authServer.authorizationServerMetadataEndpoint(metadataEndpoint -> {
@@ -167,12 +214,63 @@ public class McpAuthorizationServerConfigurer
 			this.authServerCustomizer.forEach(c -> c.customize(authServer));
 		});
 
-		// This makes Spring servers happy by ensuring that
+		// This makes Spring clients happy by ensuring that
 		// NimbusJwtDecoder.withIssuerLocation(...) does not blow up on an HTTP redirect
 		// to a login page.
 		http.exceptionHandling(
 				exc -> exc.defaultAuthenticationEntryPointFor(new HttpStatusEntryPoint(HttpStatus.NOT_FOUND),
 						PathPatternRequestMatcher.withDefaults().matcher("/.well-known/openid-configuration")));
+	}
+
+	@Override
+	public void configure(HttpSecurity http) {
+		if (this.consentPage != null) {
+			return;
+		}
+		RegisteredClientRepository registeredClientRepository = http.getSharedObject(RegisteredClientRepository.class);
+		if (registeredClientRepository == null) {
+			registeredClientRepository = http.getSharedObject(ApplicationContext.class)
+				.getBean(RegisteredClientRepository.class);
+			http.setSharedObject(RegisteredClientRepository.class, registeredClientRepository);
+		}
+		var consentPageFilter = new McpConsentPageFilter(registeredClientRepository, getAuthorizationService(http),
+				getAuthorizationConsentService(http));
+		http.addFilterAfter(postProcess(consentPageFilter), AuthorizationFilter.class);
+		// Stylesheet for the consent page
+		http.addFilter(DefaultResourcesFilter.css());
+	}
+
+	/**
+	 * Lifted from
+	 * {@code org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2ConfigurerUtils}.
+	 */
+	private static OAuth2AuthorizationService getAuthorizationService(HttpSecurity http) {
+		OAuth2AuthorizationService authorizationService = http.getSharedObject(OAuth2AuthorizationService.class);
+		if (authorizationService == null) {
+			authorizationService = getOptionalBean(http, OAuth2AuthorizationService.class);
+			if (authorizationService == null) {
+				authorizationService = new InMemoryOAuth2AuthorizationService();
+			}
+			http.setSharedObject(OAuth2AuthorizationService.class, authorizationService);
+		}
+		return authorizationService;
+	}
+
+	/**
+	 * Lifted from
+	 * {@code org.springframework.security.oauth2.server.authorization.config.annotation.web.configurers.OAuth2ConfigurerUtils}.
+	 */
+	private static OAuth2AuthorizationConsentService getAuthorizationConsentService(HttpSecurity http) {
+		OAuth2AuthorizationConsentService authorizationConsentService = http
+			.getSharedObject(OAuth2AuthorizationConsentService.class);
+		if (authorizationConsentService == null) {
+			authorizationConsentService = getOptionalBean(http, OAuth2AuthorizationConsentService.class);
+			if (authorizationConsentService == null) {
+				authorizationConsentService = new InMemoryOAuth2AuthorizationConsentService();
+			}
+			http.setSharedObject(OAuth2AuthorizationConsentService.class, authorizationConsentService);
+		}
+		return authorizationConsentService;
 	}
 
 	private OAuth2TokenGenerator<?> getTokenGenerator(HttpSecurity http) {

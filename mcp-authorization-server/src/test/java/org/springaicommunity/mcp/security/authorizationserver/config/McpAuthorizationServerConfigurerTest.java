@@ -4,8 +4,12 @@ import java.security.KeyPair;
 import java.security.KeyPairGenerator;
 import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
+import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Base64;
+import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.function.Consumer;
@@ -15,6 +19,7 @@ import com.nimbusds.jose.jwk.RSAKey;
 import com.nimbusds.jose.jwk.source.ImmutableJWKSet;
 import com.nimbusds.jose.jwk.source.JWKSource;
 import com.nimbusds.jose.proc.SecurityContext;
+import org.jspecify.annotations.Nullable;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -50,6 +55,7 @@ import org.springframework.security.oauth2.server.authorization.client.InMemoryR
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
+import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
@@ -61,10 +67,13 @@ import org.springframework.test.context.web.WebAppConfiguration;
 import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.assertj.MvcTestResult;
 import org.springframework.web.context.WebApplicationContext;
+import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
 import org.springframework.web.servlet.config.annotation.EnableWebMvc;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springaicommunity.mcp.security.authorizationserver.config.McpAuthorizationServerConfigurer.mcpAuthorizationServer;
 import static org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator.DEFAULT_SCOPE_VALIDATOR;
+import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.user;
 import static org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationValidator.DEFAULT_REDIRECT_URI_VALIDATOR;
 
 @ExtendWith(SpringExtension.class)
@@ -223,6 +232,322 @@ class McpAuthorizationServerConfigurerTest {
 			.hasErrorMessage("[invalid_request] OAuth 2.0 Parameter: redirect_uri");
 	}
 
+	@Test
+	void zeroScopeDynamicClientRequiresConsent() {
+		var client = registerDynamicClient("https://client.example/callback");
+
+		var resp = authorize(client.clientId(), "https://client.example/callback", null);
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		var location = resp.getResponse().getRedirectedUrl();
+		assertThat(location).startsWith("http://localhost/oauth2/consent?").contains("client_id=" + client.clientId());
+	}
+
+	@Test
+	void consentPageDisplaysClientAndRedirectHost() throws Exception {
+		var client = registerDynamicClient("https://client.example/callback", "<b>Evil</b> client");
+		var consentPage = consentPage(client.clientId(), "https://client.example/callback", "test.read");
+
+		assertThat(consentPage).hasStatusOk();
+		var html = consentPage.getResponse().getContentAsString();
+		assertThat(html).contains("&lt;b&gt;Evil&lt;/b&gt; client")
+			.doesNotContain("<b>Evil</b>")
+			.contains("<strong id=\"redirect-host\">client.example</strong>")
+			.contains("<code>http://localhost:8090/mcp</code>")
+			.contains("name=\"scope\" value=\"test.read\"")
+			.contains("<input name=\"consent_approved\" type=\"hidden\" value=\"true\" />")
+			.contains("<link href=\"/default-ui.css\" rel=\"stylesheet\" />")
+			.contains("action=\"/oauth2/authorize\"")
+			.doesNotContain("loopback-warning");
+	}
+
+	@Test
+	void consentPageStylesheetIsServed() {
+		var resp = this.mvc.get().uri("/default-ui.css").exchange();
+
+		assertThat(resp).hasStatusOk().hasContentTypeCompatibleWith("text/css");
+	}
+
+	@Test
+	void consentPageWarnsAboutLoopbackRedirect() throws Exception {
+		var client = registerDynamicClient("http://127.0.0.1:1234/callback");
+		var consentPage = consentPage(client.clientId(), "http://127.0.0.1:1234/callback", null);
+
+		assertThat(consentPage).hasStatusOk();
+		assertThat(consentPage.getResponse().getContentAsString()).contains("loopback-warning");
+	}
+
+	@Test
+	void consentPageRejectsOtherUser() {
+		var client = registerDynamicClient("https://client.example/callback");
+		var state = consentState(authorize(client.clientId(), "https://client.example/callback", null));
+
+		var resp = this.mvc.get()
+			.uri("/oauth2/consent")
+			.queryParam("client_id", client.clientId())
+			.queryParam("state", state)
+			.with(user("other-user"))
+			.exchange();
+
+		assertThat(resp).hasStatus(HttpStatus.BAD_REQUEST);
+	}
+
+	@Test
+	void consentPageRequiresLogin() {
+		var resp = this.mvc.get()
+			.uri("/oauth2/consent")
+			.queryParam("client_id", "any")
+			.queryParam("state", "any")
+			.accept(MediaType.TEXT_HTML)
+			.exchange();
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).endsWith("/login");
+	}
+
+	@Test
+	void consentPageRejectsUnknownState() {
+		var client = registerDynamicClient("https://client.example/callback");
+
+		var resp = this.mvc.get()
+			.uri("/oauth2/consent")
+			.queryParam("client_id", client.clientId())
+			.queryParam("state", "unknown")
+			.with(user("user"))
+			.exchange();
+
+		assertThat(resp).hasStatus(HttpStatus.BAD_REQUEST);
+	}
+
+	@Test
+	void approvingZeroScopesIssuesCode() {
+		var client = registerDynamicClient("https://client.example/callback");
+		var state = consentState(authorize(client.clientId(), "https://client.example/callback", null));
+
+		var resp = submitConsent(client.clientId(), state, true);
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).startsWith("https://client.example/callback?code=");
+	}
+
+	@Test
+	void cancellingZeroScopesDenies() {
+		var client = registerDynamicClient("https://client.example/callback");
+		var state = consentState(authorize(client.clientId(), "https://client.example/callback", null));
+
+		var resp = submitConsent(client.clientId(), state, false);
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).startsWith("https://client.example/callback")
+			.contains("error=access_denied")
+			.doesNotContain("code=");
+	}
+
+	@Test
+	void rememberedConsentIsReusedForSameRedirectEndpoint() {
+		var client = registerDynamicClient("https://client.example/callback");
+		approve(client.clientId(), "https://client.example/callback", null);
+
+		var resp = authorize(client.clientId(), "https://client.example/callback", null);
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).startsWith("https://client.example/callback?code=");
+	}
+
+	@Test
+	void rememberedConsentIsNotReusedForOtherRedirectHost() {
+		var client = registerDynamicClient(List.of("https://client.example/callback", "https://other.example/callback"),
+				"two origins");
+		approve(client.clientId(), "https://client.example/callback", "test.read");
+
+		var resp = authorize(client.clientId(), "https://other.example/callback", "test.read");
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).startsWith("http://localhost/oauth2/consent?");
+	}
+
+	@Test
+	void rememberedConsentIsNotReusedForOtherPath() {
+		var client = registerDynamicClient(
+				List.of("https://client.example/alice/callback", "https://client.example/bob/callback"), "two paths");
+		approve(client.clientId(), "https://client.example/alice/callback", "test.read");
+
+		var resp = authorize(client.clientId(), "https://client.example/bob/callback", "test.read");
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).startsWith("http://localhost/oauth2/consent?");
+	}
+
+	@Test
+	void rememberedConsentIsReusedForOtherLoopbackPort() {
+		var client = registerDynamicClient("http://127.0.0.1:1234/callback");
+		approve(client.clientId(), "http://127.0.0.1:1234/callback", null);
+
+		var resp = authorize(client.clientId(), "http://127.0.0.1:5678/callback", null);
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).startsWith("http://127.0.0.1:5678/callback?code=");
+	}
+
+	@Test
+	void rememberedConsentIsNotReusedForOtherPort() {
+		var client = registerDynamicClient(
+				List.of("https://client.example:8443/callback", "https://client.example:9443/callback"), "two ports");
+		approve(client.clientId(), "https://client.example:8443/callback", "test.read");
+
+		var resp = authorize(client.clientId(), "https://client.example:9443/callback", "test.read");
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).startsWith("http://localhost/oauth2/consent?");
+	}
+
+	@Test
+	void rememberedConsentIsNotReusedForOtherHostWithUnderscore() {
+		var client = registerDynamicClient(
+				List.of("https://legit_app.example/callback", "https://evil_host.example/callback"),
+				"underscore hosts");
+		approve(client.clientId(), "https://legit_app.example/callback", "test.read");
+
+		var resp = authorize(client.clientId(), "https://evil_host.example/callback", "test.read");
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).startsWith("http://localhost/oauth2/consent?");
+	}
+
+	@Test
+	void cancellingWithPreviouslyGrantedScopesDenies() {
+		var client = registerDynamicClient(List.of("https://client.example/callback", "https://other.example/callback"),
+				"two origins");
+		approve(client.clientId(), "https://client.example/callback", "test.read");
+		var state = consentState(authorize(client.clientId(), "https://other.example/callback", "test.read"));
+
+		var resp = submitConsent(client.clientId(), state, false);
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).startsWith("https://other.example/callback")
+			.contains("error=access_denied")
+			.doesNotContain("code=");
+	}
+
+	@Test
+	void cancellingKeepsStoredConsent() {
+		var client = registerDynamicClient(List.of("https://client.example/callback", "https://other.example/callback"),
+				"two origins");
+		approve(client.clientId(), "https://client.example/callback", "test.read");
+		var state = consentState(authorize(client.clientId(), "https://other.example/callback", "test.read"));
+		submitConsent(client.clientId(), state, false);
+
+		var resp = authorize(client.clientId(), "https://client.example/callback", "test.read");
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).startsWith("https://client.example/callback?code=");
+	}
+
+	@Test
+	void cancelledRequestCannotBeApproved() {
+		var client = registerDynamicClient("https://client.example/callback");
+		var state = consentState(authorize(client.clientId(), "https://client.example/callback", null));
+		submitConsent(client.clientId(), state, false);
+
+		var resp = submitConsent(client.clientId(), state, true);
+
+		assertThat(resp).hasStatus(HttpStatus.BAD_REQUEST);
+	}
+
+	@Test
+	void clientNotRequiringConsentSkipsConsent() {
+		var resp = this.mvc.get()
+			.uri("/oauth2/authorize")
+			.queryParam("response_type", "code")
+			.queryParam("client_id", "trusted-client")
+			.queryParam("redirect_uri", "https://trusted.example/callback")
+			.queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+			.queryParam("code_challenge_method", "S256")
+			.with(user("user"))
+			.exchange();
+
+		assertThat(resp).hasStatus(HttpStatus.FOUND);
+		assertThat(resp.getResponse().getRedirectedUrl()).startsWith("https://trusted.example/callback?code=");
+	}
+
+	private void approve(String clientId, String redirectUri, @Nullable String scope) {
+		var state = consentState(authorize(clientId, redirectUri, scope));
+		var resp = this.mvc.post()
+			.uri("/oauth2/authorize")
+			.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+			.param("client_id", clientId)
+			.param("state", state)
+			.param("consent_approved", "true");
+		if (scope != null) {
+			resp.param("scope", scope);
+		}
+		assertThat(resp.with(user("user")).exchange()).hasStatus(HttpStatus.FOUND)
+			.redirectedUrl()
+			.startsWith(redirectUri + "?code=");
+	}
+
+	private MvcTestResult consentPage(String clientId, String redirectUri, @Nullable String scope) {
+		var location = authorize(clientId, redirectUri, scope).getResponse().getRedirectedUrl();
+		assertThat(location).isNotNull();
+		return this.mvc.get().uri(URI.create(location)).with(user("user")).exchange();
+	}
+
+	private MvcTestResult submitConsent(String clientId, String state, boolean approve) {
+		var request = this.mvc.post()
+			.uri("/oauth2/authorize")
+			.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+			.param("client_id", clientId)
+			.param("state", state);
+		if (approve) {
+			request.param("consent_approved", "true");
+		}
+		return request.with(user("user")).exchange();
+	}
+
+	private static String consentState(MvcTestResult authorizeResponse) {
+		var location = Objects.requireNonNull(authorizeResponse.getResponse().getRedirectedUrl());
+		assertThat(location).startsWith("http://localhost/oauth2/consent?");
+		var state = UriComponentsBuilder.fromUriString(location).build().getQueryParams().getFirst("state");
+		assertThat(state).isNotNull();
+		return UriUtils.decode(state, StandardCharsets.UTF_8);
+	}
+
+	private MvcTestResult authorize(String clientId, String redirectUri, @Nullable String scope) {
+		var request = this.mvc.get()
+			.uri("/oauth2/authorize")
+			.queryParam("response_type", "code")
+			.queryParam("client_id", clientId)
+			.queryParam("redirect_uri", redirectUri)
+			.queryParam("resource", "http://localhost:8090/mcp")
+			.queryParam("code_challenge", "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM")
+			.queryParam("code_challenge_method", "S256");
+		if (scope != null) {
+			request.queryParam("scope", scope);
+		}
+		return request.with(user("user")).exchange();
+	}
+
+	private RegisteredDynamicClient registerDynamicClient(String redirectUri) {
+		return registerDynamicClient(List.of(redirectUri), "dynamic client");
+	}
+
+	private RegisteredDynamicClient registerDynamicClient(String redirectUri, String clientName) {
+		return registerDynamicClient(List.of(redirectUri), clientName);
+	}
+
+	private RegisteredDynamicClient registerDynamicClient(List<String> redirectUris, String clientName) {
+		var mapper = JsonMapper.builder().build();
+		var registration = mapper.writeValueAsString(Map.of("redirect_uris", redirectUris, "client_name", clientName,
+				"scope", "test.read", "grant_types", List.of("authorization_code")));
+		var resp = registerClient(registration);
+		assertThat(resp).hasStatus(HttpStatus.CREATED);
+		var body = mapper.readValue(resp.getResponse().getContentAsByteArray(), Map.class);
+		return new RegisteredDynamicClient(String.valueOf(body.get("client_id")));
+	}
+
+	record RegisteredDynamicClient(String clientId) {
+	}
+
 	private MvcTestResult authorizeRequest(String redirectUri) {
 		var request = this.mvc.get()
 			.uri("/oauth2/authorize")
@@ -328,7 +653,15 @@ class McpAuthorizationServerConfigurerTest {
 				.redirectUri("http://localhost:8080/callback")
 				.scope("test.scope")
 				.build();
-			return new InMemoryRegisteredClientRepository(registeredClient, localhostClient);
+			RegisteredClient trustedClient = RegisteredClient.withId(UUID.randomUUID().toString())
+				.clientId("trusted-client")
+				.clientSecret("{noop}trusted-secret")
+				.clientAuthenticationMethod(ClientAuthenticationMethod.CLIENT_SECRET_BASIC)
+				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+				.redirectUri("https://trusted.example/callback")
+				.clientSettings(ClientSettings.builder().requireAuthorizationConsent(false).build())
+				.build();
+			return new InMemoryRegisteredClientRepository(registeredClient, localhostClient, trustedClient);
 		}
 
 		@Bean

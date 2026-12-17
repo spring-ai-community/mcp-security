@@ -1,5 +1,6 @@
 package org.springaicommunity.mcp.security.tests.server;
 
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -11,6 +12,7 @@ import java.util.function.Consumer;
 import org.jspecify.annotations.NonNull;
 import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.authorizationserver.config.McpAuthorizationServerConfigurer;
+import org.springaicommunity.mcp.security.authorizationserver.config.consent.McpConsentPageFilter;
 import tools.jackson.databind.DeserializationFeature;
 import tools.jackson.databind.PropertyNamingStrategies;
 import tools.jackson.databind.json.JsonMapper;
@@ -35,6 +37,8 @@ import org.springframework.test.web.servlet.assertj.MockMvcTester;
 import org.springframework.test.web.servlet.client.RestTestClient;
 import org.springframework.test.web.servlet.client.assertj.RestTestClientResponse;
 import org.springframework.web.util.UriComponentsBuilder;
+import org.springframework.web.util.UriUtils;
+import static java.nio.charset.StandardCharsets.UTF_8;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationValidator.DEFAULT_JWK_SET_URI_VALIDATOR;
 import static org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationValidator.DEFAULT_REDIRECT_URI_VALIDATOR;
@@ -108,7 +112,7 @@ class McpAuthorizationServerTests {
 	}
 
 	@Test
-	void ignoreConsentWhenNoScopes() {
+	void requireConsentWhenNoScopes() {
 		var response = mockMvc.get()
 			.uri("/oauth2/authorize")
 			.queryParam("client_id", "default-client")
@@ -116,13 +120,51 @@ class McpAuthorizationServerTests {
 			.queryParam("response_type", "code")
 			.queryParam("code_challenge", "xxxx")
 			.queryParam("code_challenge_method", "S256")
-			.with(user("test-user"))
+			.with(user("consent-user"))
 			.exchange();
 
-		assertThat(response).hasStatus(HttpStatus.FOUND)
+		assertThat(response).hasStatus(HttpStatus.FOUND).redirectedUrl().startsWith("http://localhost/oauth2/consent?");
+	}
+
+	@Test
+	void consentPageApprovalIssuesCode() throws NoSuchAlgorithmException {
+		var registeredClient = registerDynamicClient();
+		var codeVerifier = "spring-ai-community";
+		var authorizeResponse = mockMvc.get()
+			.uri("/oauth2/authorize")
+			.queryParam("client_id", registeredClient.clientId())
+			.queryParam("redirect_uri", "https://example.com")
+			.queryParam("response_type", "code")
+			.queryParam("code_challenge", generateCodeChallenge(codeVerifier))
+			.queryParam("code_challenge_method", "S256")
+			.with(user("test-user"))
+			.exchange();
+		assertThat(authorizeResponse).hasStatus(HttpStatus.FOUND)
 			.redirectedUrl()
-			.startsWith("https://example.com")
-			.contains("code=");
+			.startsWith("http://localhost/oauth2/consent?");
+		var consentPageUrl = Objects.requireNonNull(authorizeResponse.getResponse().getRedirectedUrl());
+
+		var consentPage = mockMvc.get().uri(URI.create(consentPageUrl)).with(user("test-user")).exchange();
+
+		assertThat(consentPage).hasStatusOk()
+			.bodyText()
+			.contains("auth-code-test-client")
+			.contains("<strong id=\"redirect-host\">example.com</strong>")
+			.contains("name=\"" + McpConsentPageFilter.CONSENT_APPROVED_PARAMETER + "\"");
+
+		var redirectedUrl = approveConsent(consentPageUrl);
+		assertThat(redirectedUrl).startsWith("https://example.com?code=");
+		var code = UriComponentsBuilder.fromUriString(redirectedUrl).build().getQueryParams().getFirst("code");
+
+		var tokenResponse = RestTestClientResponse.from(client.post()
+			.uri("/oauth2/token")
+			.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+			.body("grant_type=authorization_code&redirect_uri=https://example.com&code_verifier=" + codeVerifier
+					+ "&code=" + code)
+			.headers(h -> h.setBasicAuth(registeredClient.clientId(), registeredClient.clientSecret()))
+			.exchange());
+		assertThat(tokenResponse).hasStatusOk();
+		assertThat(tokenResponse).bodyJson().extractingPath("access_token").isNotNull();
 	}
 
 	@Test
@@ -336,13 +378,26 @@ class McpAuthorizationServerTests {
 			mockMvcRequestBuilder.queryParam("resource", "https://example.com");
 		}
 
-		var response = mockMvcRequestBuilder.exchange();
+		var redirectedUrl = Objects.requireNonNull(mockMvcRequestBuilder.exchange().getResponse().getRedirectedUrl());
+		if (redirectedUrl.startsWith("http://localhost/oauth2/consent?")) {
+			redirectedUrl = approveConsent(redirectedUrl);
+		}
 
 		// extract authorization code
-		return UriComponentsBuilder.fromUriString(Objects.requireNonNull(response.getResponse().getRedirectedUrl()))
-			.build()
-			.getQueryParams()
-			.getFirst("code");
+		return UriComponentsBuilder.fromUriString(redirectedUrl).build().getQueryParams().getFirst("code");
+	}
+
+	private String approveConsent(String consentPageUrl) {
+		var params = UriComponentsBuilder.fromUriString(consentPageUrl).build().getQueryParams();
+		var response = mockMvc.post()
+			.uri("/oauth2/authorize")
+			.contentType(MediaType.APPLICATION_FORM_URLENCODED)
+			.param("client_id", UriUtils.decode(Objects.requireNonNull(params.getFirst("client_id")), UTF_8))
+			.param("state", UriUtils.decode(Objects.requireNonNull(params.getFirst("state")), UTF_8))
+			.param(McpConsentPageFilter.CONSENT_APPROVED_PARAMETER, "true")
+			.with(user("test-user"))
+			.exchange();
+		return Objects.requireNonNull(response.getResponse().getRedirectedUrl());
 	}
 
 	// authorize_code grant call with call to /authorize and then /token
