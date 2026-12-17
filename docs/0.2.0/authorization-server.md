@@ -50,11 +50,10 @@ SecurityFilterChain authorizationServerSecurityFilterChain(HttpSecurity http) {
     browserRequests.setIgnoredMediaTypes(Set.of(MediaType.ALL));
     return http
             .authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
-            .with(McpAuthorizationServerConfigurer.mcpAuthorizationServer(), mcp -> mcp
-                    // Set the matcher here, so that it includes the DCR endpoint
-                    .authorizationServer(authorizationServer -> http.securityMatcher(new OrRequestMatcher(
-                            authorizationServer.getEndpointsMatcher(),
-                            PathPatternRequestMatcher.withDefaults().matcher("/.well-known/openid-configuration")))))
+            .with(McpAuthorizationServerConfigurer.mcpAuthorizationServer(), mcp -> http.securityMatcher(
+                    // Authorization server endpoints, consent page and its stylesheet
+                    new OrRequestMatcher(mcp.getEndpointsMatcher(),
+                            PathPatternRequestMatcher.withDefaults().matcher("/.well-known/openid-configuration"))))
             // Send browsers to the login page of the other chain
             .exceptionHandling(exceptions -> exceptions.defaultAuthenticationEntryPointFor(
                     new LoginUrlAuthenticationEntryPoint("/login"), browserRequests))
@@ -241,6 +240,66 @@ SecurityFilterChain securityFilterChain(
             .build();
 }
 ```
+
+## Consent
+
+Clients that require consent (`ClientSettings#isRequireAuthorizationConsent()`), which includes all clients
+registered with DCR or CIMD, get a consent page before the authorization server issues a code, even if they request
+no scopes, or only `openid`. The page shows the client name, the host the user will be redirected to, the target
+`resource`, and the requested scopes.
+
+The authorization server remembers the consent, for the approved scopes and the redirect endpoint: the scheme, host,
+port and path of the redirect URI, ignoring the query and the port of loopback redirects.
+It asks again when a client requests new scopes, or redirects to another endpoint.
+If the user cancels, the client receives an `access_denied` error, and the consent the user granted before is kept.
+
+Scopes are remembered per client, not per redirect endpoint. Once the user approves a client for a second endpoint,
+that client can request the scopes approved for the first endpoint with the second one, without asking again. The
+consent page for the second endpoint lists them as already granted.
+
+These rules replace Spring Authorization Server's: `McpAuthorizationServerConfigurer` sets the
+`authorizationConsentRequired` predicate of `OAuth2AuthorizationCodeRequestAuthenticationProvider`, and the
+`authorizationConsentCustomizer` of `OAuth2AuthorizationConsentAuthenticationProvider`. If you set your own, for
+example with `authorizationEndpoint(e -> e.authenticationProviders(...))`, they are replaced without warning.
+
+The consent page is served at `/oauth2/consent`, and uses Spring Security's `/default-ui.css` stylesheet. If your
+filter chain has a security matcher, use `McpAuthorizationServerConfigurer#getEndpointsMatcher()`, which includes
+both, see [When you define your own `SecurityFilterChain`](#when-you-define-your-own-securityfilterchain).
+
+### Custom consent page
+
+To use your own consent page, set its URI with `McpAuthorizationServerConfigurer#consentPage`:
+
+```java
+@Bean
+Customizer<McpAuthorizationServerConfigurer> mcpConsentPage() {
+    return mcp -> mcp.consentPage("/my-consent");
+}
+```
+
+The default consent page and its stylesheet are then not served, and `getEndpointsMatcher()` does not match them. It
+does not match your page either: serve it from another filter chain, or add it to the security matcher.
+
+Use `consentPage(String)`, not `authorizationEndpoint(e -> e.consentPage(...))` on the underlying
+`OAuth2AuthorizationServerConfigurer`. Otherwise, the default consent page is still served at `/oauth2/consent`, and
+takes precedence over your own page if it uses the same URI.
+
+The authorization server redirects the user to your page with `client_id`, `scope` and `state` query parameters. Your
+page posts the user's decision to the authorization endpoint that received the request (`/oauth2/authorize`, or the
+issuer's endpoint when multiple issuers are allowed), with `client_id`, `state` and the approved `scope` values. When
+the user approves, it must also post `consent_approved=true` (`McpConsentPageFilter.CONSENT_APPROVED_PARAMETER`).
+Otherwise, the authorization request is denied.
+
+If the request includes the `openid` scope, post `scope=openid` when the user approves, even though the user has
+nothing to approve for it.
+Otherwise, when no other scope is approved, the client does not get an ID token, and the user is asked for consent
+again on every request.
+
+Show the host the user will be redirected to, especially for CIMD clients: the MCP specification requires it. Look
+up the authorization with `OAuth2AuthorizationService#findByToken(state, new OAuth2TokenType("state"))`, and read the
+redirect URI from its `OAuth2AuthorizationRequest` attribute.
+
+The rules for when consent is required and how it is remembered apply to custom pages too, and cannot be changed.
 
 ## Known limitations
 

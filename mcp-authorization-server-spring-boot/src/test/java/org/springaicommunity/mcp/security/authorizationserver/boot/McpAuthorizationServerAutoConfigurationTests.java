@@ -26,6 +26,7 @@ import org.springframework.boot.security.oauth2.server.authorization.autoconfigu
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.oauth2.core.AuthorizationGrantType;
@@ -55,6 +56,17 @@ class McpAuthorizationServerAutoConfigurationTests {
 			assertThat(context).getBeanNames(SecurityFilterChain.class)
 				.hasSize(2)
 				.containsExactly("authorizationServerSecurityFilterChain", "defaultSecurityFilterChain");
+		});
+	}
+
+	@Test
+	void filterChainMatchesConsentPage() {
+		this.contextRunner.run((context) -> {
+			var chain = context.getBean("authorizationServerSecurityFilterChain", SecurityFilterChain.class);
+			assertThat(chain.matches(new MockHttpServletRequest("GET", "/oauth2/authorize"))).isTrue();
+			assertThat(chain.matches(new MockHttpServletRequest("GET", "/oauth2/consent"))).isTrue();
+			assertThat(chain.matches(new MockHttpServletRequest("GET", "/default-ui.css"))).isTrue();
+			assertThat(chain.matches(new MockHttpServletRequest("GET", "/login"))).isFalse();
 		});
 	}
 

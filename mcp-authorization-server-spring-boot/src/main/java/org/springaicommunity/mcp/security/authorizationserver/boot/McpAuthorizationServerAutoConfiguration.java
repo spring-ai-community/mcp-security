@@ -75,10 +75,8 @@ class McpAuthorizationServerAutoConfiguration {
 			.with(mcpAuthorizationServer(), mcp -> {
 				mcp.dynamicClientRegistration(properties.getDynamicClientRegistration().isEnabled());
 				mcpCustomizers.orderedStream().forEach(customizer -> customizer.customize(mcp));
-				mcp.authorizationServer(authzServer -> {
-					http.securityMatcher(new OrRequestMatcher(authzServer.getEndpointsMatcher(),
-							PathPatternRequestMatcher.withDefaults().matcher("/.well-known/openid-configuration")));
-				});
+				http.securityMatcher(new OrRequestMatcher(mcp.getEndpointsMatcher(),
+						PathPatternRequestMatcher.withDefaults().matcher("/.well-known/openid-configuration")));
 			})
 			.exceptionHandling((exceptions) -> exceptions.defaultAuthenticationEntryPointFor(
 					new LoginUrlAuthenticationEntryPoint("/login"), createRequestMatcher()))
