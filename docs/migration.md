@@ -193,6 +193,14 @@ which validates the document with a `ProtectedResourceValidator`, see
 document from a known URL, call `getProtectedResourceMetadata(String)`: it does not validate the document, so validate it
 before using it.
 
+### `McpServerOAuth2Configurer#resourcePath` is replaced with `resource(ResourceIdentifier)`
+
+The `ResourceIdentifier` constructor is removed, use its static factories. Replace `resourcePath("/mcp")` with
+`resource(ResourceIdentifier.path("/mcp"))`. With `validateAudienceClaim(true)`, use
+`resource(ResourceIdentifier.uri("https://mcp.example.com/mcp"))` instead: with a path, the expected audience is built
+from the `Host` and `X-Forwarded-*` headers of the request. See
+[Audience validation](0.2.0/mcp-server.md#audience-validation).
+
 ### New: modern protocol (`2026-07-28`)
 
 Nothing to migrate. With Spring AI 2.1+, connections with

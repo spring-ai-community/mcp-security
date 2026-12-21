@@ -54,7 +54,7 @@ public class McpServerOAuth2Configurer extends AbstractHttpConfigurer<McpServerO
 
 	public @Nullable Consumer<OAuth2ProtectedResourceMetadata.Builder> customizer = null;
 
-	private ResourceIdentifier resourceIdentifier = new ResourceIdentifier("/mcp");
+	private ResourceIdentifier resourceIdentifier = ResourceIdentifier.path("/mcp");
 
 	private boolean validateAudienceClaim = false;
 
@@ -79,8 +79,15 @@ public class McpServerOAuth2Configurer extends AbstractHttpConfigurer<McpServerO
 		return this;
 	}
 
-	public McpServerOAuth2Configurer resourcePath(String resourceIdentifier) {
-		this.resourceIdentifier = new ResourceIdentifier(resourceIdentifier);
+	/**
+	 * The resource identifier of this MCP server, used for the protected resource
+	 * metadata and to validate the {@code aud} claim. Defaults to
+	 * {@code ResourceIdentifier.path("/mcp")}.
+	 * @see #validateAudienceClaim(boolean)
+	 */
+	public McpServerOAuth2Configurer resource(ResourceIdentifier resourceIdentifier) {
+		Assert.notNull(resourceIdentifier, "resourceIdentifier cannot be null");
+		this.resourceIdentifier = resourceIdentifier;
 		return this;
 	}
 
@@ -91,6 +98,12 @@ public class McpServerOAuth2Configurer extends AbstractHttpConfigurer<McpServerO
 		return this;
 	}
 
+	/**
+	 * Validate that the {@code aud} claim of the token contains the resource identifier,
+	 * see {@link #resource(ResourceIdentifier)}. With {@link ResourceIdentifier#path},
+	 * the expected value is built from the request {@code Host} and {@code X-Forwarded-*}
+	 * headers, so use {@link ResourceIdentifier#uri} unless those headers are trusted.
+	 */
 	public McpServerOAuth2Configurer validateAudienceClaim(boolean validateAudienceClaim) {
 		this.validateAudienceClaim = validateAudienceClaim;
 		return this;
@@ -212,8 +225,13 @@ public class McpServerOAuth2Configurer extends AbstractHttpConfigurer<McpServerO
 	}
 
 	private Consumer<OAuth2ProtectedResourceMetadata.Builder> getProtectedMetadataCustomizer(String issuerUri) {
-		var defaults = (Consumer<OAuth2ProtectedResourceMetadata.Builder>) (
-				protectedMetadata) -> protectedMetadata.authorizationServer(issuerUri).resourceName(this.resourceName);
+		var resourceUri = this.resourceIdentifier.getUri();
+		var defaults = (Consumer<OAuth2ProtectedResourceMetadata.Builder>) (protectedMetadata) -> {
+			if (resourceUri != null) {
+				protectedMetadata.resource(resourceUri);
+			}
+			protectedMetadata.authorizationServer(issuerUri).resourceName(this.resourceName);
+		};
 		if (this.customizer == null) {
 			return defaults;
 		}

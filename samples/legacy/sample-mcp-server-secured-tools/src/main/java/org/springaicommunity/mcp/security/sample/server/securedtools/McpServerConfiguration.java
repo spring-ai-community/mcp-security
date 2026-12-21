@@ -42,7 +42,7 @@ class McpServerConfiguration {
 			@Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuerUrl) throws Exception {
 		return http.authorizeHttpRequests(auth -> auth.anyRequest().permitAll())
 			.with(mcpServerOAuth2(), (mcpAuthorization) -> {
-				mcpAuthorization.authorizationServer(issuerUrl).resourcePath("/mcp");
+				mcpAuthorization.authorizationServer(issuerUrl);
 			})
 			// MCP inspector
 			.cors(cors -> cors.configurationSource(corsConfigurationSource()))

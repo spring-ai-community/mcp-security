@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springaicommunity.mcp.security.server.oauth2.authentication.BearerResourceMetadataTokenAuthenticationEntryPoint;
 import org.springaicommunity.mcp.security.server.oauth2.jwt.AudienceValidationJwtDecoder;
+import org.springaicommunity.mcp.security.server.oauth2.metadata.ResourceIdentifier;
 import org.springaicommunity.mcp.security.server.session.InMemoryMcpSessionBindingRepository;
 import org.springaicommunity.mcp.security.server.session.McpSessionFilter;
 import org.springaicommunity.mcp.security.server.web.OriginValidationFilter;
@@ -29,6 +30,7 @@ import org.springframework.security.config.Customizer;
 import org.springframework.security.config.ObjectPostProcessor;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 import org.springframework.security.web.AuthenticationEntryPoint;
@@ -54,6 +56,8 @@ import static org.springframework.security.test.web.servlet.setup.SecurityMockMv
 class McpServerOAuth2ConfigurerTest {
 
 	private static final String ISSUER = "https://issuer.example.com";
+
+	private static final String RESOURCE_URI = "https://mcp.example.com/uri/mcp";
 
 	@Autowired
 	WebApplicationContext wac;
@@ -84,6 +88,45 @@ class McpServerOAuth2ConfigurerTest {
 		var resp = this.mvc.get().uri("/decorated/mcp").exchange();
 
 		assertThat(resp).hasStatus(HttpStatus.UNAUTHORIZED).hasHeader("X-Post-Processed", "true");
+	}
+
+	@Test
+	void resourceUriWhenTokenAudienceMatchesRequestHostThenUnauthorized() {
+		var resp = this.mvc.get()
+			.uri("http://attacker.example.com/uri/mcp")
+			.header("Authorization", "Bearer attacker-token")
+			.exchange();
+
+		assertThat(resp).hasStatus(HttpStatus.UNAUTHORIZED);
+		assertThat(resp.getResponse().getHeader("WWW-Authenticate")).contains("The aud claim is not valid");
+	}
+
+	@Test
+	void resourceUriWhenTokenAudienceMatchesUriThenOk() {
+		var resp = this.mvc.get()
+			.uri("http://attacker.example.com/uri/mcp")
+			.header("Authorization", "Bearer mcp-token")
+			.exchange();
+
+		assertThat(resp).hasStatus(HttpStatus.OK);
+	}
+
+	@Test
+	void resourceUriThenResourceMetadataUsesUri() {
+		var resp = this.mvc.get().uri("http://attacker.example.com/uri/mcp").exchange();
+
+		assertThat(resp).hasStatus(HttpStatus.UNAUTHORIZED)
+			.hasHeader("WWW-Authenticate",
+					"Bearer resource_metadata=\"https://mcp.example.com/.well-known/oauth-protected-resource/uri/mcp\"");
+	}
+
+	@Test
+	void resourceUriThenProtectedResourceMetadataUsesUri() {
+		var resp = this.mvc.get()
+			.uri("http://attacker.example.com/.well-known/oauth-protected-resource/uri/mcp")
+			.exchange();
+
+		assertThat(resp).hasStatus(HttpStatus.OK).bodyJson().extractingPath("$.resource").isEqualTo(RESOURCE_URI);
 	}
 
 	@Configuration(proxyBeanMethods = false)
@@ -153,6 +196,26 @@ class McpServerOAuth2ConfigurerTest {
 							return (O) decorated;
 						}
 					});
+				})
+				.build();
+		}
+
+		@Bean
+		SecurityFilterChain resourceUriFilterChain(HttpSecurity http) {
+			return http.securityMatcher("/uri/**", "/.well-known/**")
+				.authorizeHttpRequests(authz -> authz.anyRequest().authenticated())
+				.with(mcpServerOAuth2(), mcp -> {
+					mcp.authorizationServer(ISSUER);
+					// "mcp-token" is issued for this server, any other token for
+					// attacker.example.com
+					mcp.jwtDecoder(token -> Jwt.withTokenValue(token)
+						.header("alg", "none")
+						.subject("user")
+						.audience(List
+							.of(token.equals("mcp-token") ? RESOURCE_URI : "http://attacker.example.com/uri/mcp"))
+						.build());
+					mcp.resource(ResourceIdentifier.uri(RESOURCE_URI));
+					mcp.validateAudienceClaim(true);
 				})
 				.build();
 		}

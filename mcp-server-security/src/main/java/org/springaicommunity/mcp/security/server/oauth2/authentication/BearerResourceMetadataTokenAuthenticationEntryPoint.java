@@ -25,7 +25,6 @@ import org.springaicommunity.mcp.security.server.oauth2.metadata.ResourceIdentif
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.web.AuthenticationEntryPoint;
-import org.springframework.security.web.util.UrlUtils;
 import org.springframework.util.Assert;
 import org.springframework.web.util.UriComponentsBuilder;
 
@@ -56,9 +55,21 @@ public final class BearerResourceMetadataTokenAuthenticationEntryPoint implement
 	}
 
 	private static String buildResourceMetadataUrl(HttpServletRequest request, ResourceIdentifier resourceIdentifier) {
-		return UriComponentsBuilder.fromUriString(UrlUtils.buildFullRequestUrl(request))
-			.replacePath(
-					request.getContextPath() + "/.well-known/oauth-protected-resource" + resourceIdentifier.getPath())
+		var resource = resourceIdentifier.getResource(request);
+		var path = UriComponentsBuilder.fromUriString(resource).build().getPath();
+		if (path == null) {
+			path = "";
+		}
+		// Keep the context path in front of the well-known path, so that the metadata is
+		// served by this application
+		// A request to /ctx/mcp will have a www-authenticate location
+		// /ctx/.well-known/oauth-protected-resource/mcp, not /.wk/opr/ctx/mcp
+		var contextPath = request.getContextPath();
+		if (!path.equals(contextPath) && !path.startsWith(contextPath + "/")) {
+			contextPath = "";
+		}
+		return UriComponentsBuilder.fromUriString(resource)
+			.replacePath(contextPath + "/.well-known/oauth-protected-resource" + path.substring(contextPath.length()))
 			.replaceQuery(null)
 			.fragment(null)
 			.toUriString();

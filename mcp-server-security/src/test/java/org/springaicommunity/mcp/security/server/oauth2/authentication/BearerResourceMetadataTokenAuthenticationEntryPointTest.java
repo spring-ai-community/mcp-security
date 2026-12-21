@@ -5,6 +5,8 @@ import java.io.IOException;
 import jakarta.servlet.ServletException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.springaicommunity.mcp.security.server.oauth2.metadata.ResourceIdentifier;
 
 import org.springframework.http.HttpHeaders;
@@ -24,7 +26,7 @@ class BearerResourceMetadataTokenAuthenticationEntryPointTest {
 	private final MockHttpServletResponse response = new MockHttpServletResponse();
 
 	private final BearerResourceMetadataTokenAuthenticationEntryPoint entryPoint = new BearerResourceMetadataTokenAuthenticationEntryPoint(
-			new ResourceIdentifier("/mcp"));
+			ResourceIdentifier.path("/mcp"));
 
 	@BeforeEach
 	void setUp() {
@@ -73,6 +75,42 @@ class BearerResourceMetadataTokenAuthenticationEntryPointTest {
 
 		assertThat(this.response.getHeaders(HttpHeaders.WWW_AUTHENTICATE)).containsExactly(
 				"Bearer resource_metadata=\"https://example.com/.well-known/oauth-protected-resource/mcp\"");
+	}
+
+	@Test
+	void commenceWithUriThenResourceMetadataUsesUriNotRequestHost() throws Exception {
+		var uriEntryPoint = new BearerResourceMetadataTokenAuthenticationEntryPoint(
+				ResourceIdentifier.uri("https://mcp.example.com:8443/mcp"));
+		this.request.setServerName("attacker.example.com");
+		this.request.setRequestURI("/mcp");
+
+		uriEntryPoint.commence(this.request, this.response, new BadCredentialsException("unauthenticated"));
+
+		assertThat(this.response.getHeaders(HttpHeaders.WWW_AUTHENTICATE)).containsExactly(
+				"Bearer resource_metadata=\"https://mcp.example.com:8443/.well-known/oauth-protected-resource/mcp\"");
+	}
+
+	@ParameterizedTest
+	@CsvSource({
+			// uri under the context path: same URL as with a path
+			"/ctx, https://mcp.example.com/ctx/mcp, https://mcp.example.com/ctx/.well-known/oauth-protected-resource/mcp",
+			"/ctx, https://mcp.example.com/ctx, https://mcp.example.com/ctx/.well-known/oauth-protected-resource",
+			// uri not under the context path: no context path
+			"/ctx, https://mcp.example.com/mcp, https://mcp.example.com/.well-known/oauth-protected-resource/mcp",
+			"/ctx, https://mcp.example.com/ctxfoo/mcp, https://mcp.example.com/.well-known/oauth-protected-resource/ctxfoo/mcp",
+			"/ctx, https://mcp.example.com, https://mcp.example.com/.well-known/oauth-protected-resource",
+			// no context path
+			"'', https://mcp.example.com/mcp, https://mcp.example.com/.well-known/oauth-protected-resource/mcp" })
+	void commenceWithUriAndContextPathThenResourceMetadataIncludesContextPathOnce(String contextPath, String uri,
+			String expected) throws Exception {
+		var uriEntryPoint = new BearerResourceMetadataTokenAuthenticationEntryPoint(ResourceIdentifier.uri(uri));
+		this.request.setContextPath(contextPath);
+		this.request.setRequestURI(contextPath + "/mcp");
+
+		uriEntryPoint.commence(this.request, this.response, new BadCredentialsException("unauthenticated"));
+
+		assertThat(this.response.getHeaders(HttpHeaders.WWW_AUTHENTICATE))
+			.containsExactly("Bearer resource_metadata=\"" + expected + "\"");
 	}
 
 	@Test

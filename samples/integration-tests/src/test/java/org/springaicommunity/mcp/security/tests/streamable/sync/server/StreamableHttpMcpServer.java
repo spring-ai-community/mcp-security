@@ -79,7 +79,6 @@ public class StreamableHttpMcpServer {
 				mcpAuthorization.authorizationServer(issuerUrl);
 				mcpAuthorization.jwtDecoder(revocableJwtDecoder(issuerUrl));
 				mcpAuthorization.validateAudienceClaim(validateAudienceClaim);
-				mcpAuthorization.resourcePath("/mcp");
 				if (bindSession) {
 					mcpAuthorization.sessionBinding(Customizer.withDefaults());
 				}
