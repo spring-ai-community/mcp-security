@@ -90,6 +90,11 @@ class McpAuthorizationServerAutoConfiguration {
 		return http.build();
 	}
 
+	/**
+	 * In-memory repository, for development and testing only. With DCR, anyone can add
+	 * clients to it, and they are never removed. Applications should declare their own
+	 * {@link RegisteredClientRepository} for production.
+	 */
 	@Bean
 	@ConditionalOnMissingBean
 	@ConditionalOnProperty(prefix = McpOAuth2AuthorizationServerProperties.CONFIG_PREFIX,
