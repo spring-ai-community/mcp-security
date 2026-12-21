@@ -81,7 +81,8 @@ public final class ClientIdMetadataDocumentRegisteredClientRepository implements
 	@Override
 	@Nullable public RegisteredClient findById(String id) {
 		Assert.hasText(id, "id cannot be empty");
-		return this.cache.get(id);
+		// Clients use their client_id as id. Resolve again if evicted from the cache.
+		return findByClientId(id);
 	}
 
 	@Override
