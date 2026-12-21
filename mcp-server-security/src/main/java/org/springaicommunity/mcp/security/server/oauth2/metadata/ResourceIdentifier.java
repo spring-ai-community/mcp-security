@@ -33,6 +33,10 @@ import org.springframework.web.util.UriComponentsBuilder;
  *
  * @author Joe Grandja
  * @author Daniel Garnier-Moiroux
+ * @see <a href="https://datatracker.ietf.org/doc/html/rfc8707">RFC 8707 Resource
+ * Indicators for OAuth 2.0</a>
+ * @see <a href="https://datatracker.ietf.org/doc/html/rfc9728">RFC 9728 OAuth 2.0
+ * Protected Resource Metadata</a>
  */
 public final class ResourceIdentifier {
 

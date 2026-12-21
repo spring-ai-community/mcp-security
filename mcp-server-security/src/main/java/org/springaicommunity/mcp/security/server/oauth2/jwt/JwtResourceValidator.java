@@ -31,6 +31,8 @@ import org.springframework.security.oauth2.jwt.JwtClaimValidator;
  * of this MCP server.
  *
  * @author Daniel Garnier-Moiroux
+ * @see <a href="https://datatracker.ietf.org/doc/html/rfc8707">RFC 8707 Resource
+ * Indicators for OAuth 2.0</a>
  */
 public class JwtResourceValidator implements OAuth2TokenValidator<Jwt> {
 
