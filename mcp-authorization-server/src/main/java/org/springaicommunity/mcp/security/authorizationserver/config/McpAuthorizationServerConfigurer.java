@@ -112,6 +112,12 @@ public class McpAuthorizationServerConfigurer
 
 	/**
 	 * Enable or disable dynamic client registration (DCR).
+	 * <p>
+	 * Registration is open: anyone can register a client without authenticating, and
+	 * every client is saved to the {@link RegisteredClientRepository}. Spring's
+	 * {@link org.springframework.security.oauth2.server.authorization.client.InMemoryRegisteredClientRepository}
+	 * is only meant for development and testing. In production, provide a persistent
+	 * {@link RegisteredClientRepository} and rate-limit the registration endpoint.
 	 * @param enabled turn on DCR when true, off otherwise. Defaults to true.
 	 * @return The {@link McpAuthorizationServerConfigurer} for further configuration.
 	 */

@@ -157,6 +157,14 @@ SecurityFilterChain securityFilterChain(HttpSecurity http) {
 ## Dynamic Client Registration (DCR)
 
 By default, the authorization server supports Dynamic Client Registration (DCR).
+Registration is open: anyone can register a client without authenticating, and every client is saved to the
+`RegisteredClientRepository`.
+
+> ⚠️ The Boot auto-configuration stores clients in Spring's `InMemoryRegisteredClientRepository`, which is meant for
+> development and testing only. Clients are lost on restart, are not shared between instances, and are never removed,
+> so memory use grows with every registration. In production, declare your own `RegisteredClientRepository` bean,
+> for example a `JdbcRegisteredClientRepository`, and rate-limit the registration endpoint (`/oauth2/register`).
+
 If you are using the Boot auto-configuration (`mcp-authorization-server-spring-boot`) without your own
 `SecurityFilterChain`, you can disable it with the following property:
 
@@ -252,9 +260,9 @@ repository.setMetadataDocumentResolver(new DefaultClientIdMetadataDocumentResolv
 The repository looks up clients before the user logs in, so anyone can make the authorization server fetch a
 document from a URL of their choice. It caches resolved clients in memory, keeping up to 1000 clients by default
 (change it with `setCacheMaxSize`). For public deployments, consider:
-- Restricting which hosts may serve client metadata documents, with a custom `UrlValidator` passed to
-  `setClientIdUrlValidator`.
-- Rate-limiting the authorization endpoint.
+- Restricting which hosts may serve client metadata documents (see the SSRF warning above).
+- Rate-limiting every endpoint that accepts a `client_id`: `/oauth2/authorize`, `/oauth2/token`, `/oauth2/par`,
+  `/oauth2/revoke`, `/oauth2/introspect` and the consent page (`/oauth2/consent`).
 - Providing your own `RegisteredClientRepository`, for example with a shared cache, if you have many clients or run
   several instances.
 
