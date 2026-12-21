@@ -37,10 +37,19 @@ public class McpServerSecurityProperties {
 
 	private final @Nullable List<String> allowedHosts;
 
-	public McpServerSecurityProperties(@Nullable List<String> allowedOrigins, @Nullable List<String> allowedHosts) {
+	/**
+	 * The RFC 8707 OAuth 2.0 Resource Indicator for this MCP server, for example
+	 * https://mcp.example.com/mcp. Must be an absolute URL. When not set, it is built
+	 * from the incoming HTTP request.
+	 */
+	private final @Nullable String resourceIdentifier;
+
+	public McpServerSecurityProperties(@Nullable List<String> allowedOrigins, @Nullable List<String> allowedHosts,
+			@Nullable String resourceIdentifier) {
 		this.allowedOrigins = CollectionUtils.isEmpty(allowedOrigins) ? DEFAULT_ALLOWED_ORIGINS
 				: Collections.unmodifiableList(allowedOrigins);
 		this.allowedHosts = (allowedHosts == null) ? null : Collections.unmodifiableList(allowedHosts);
+		this.resourceIdentifier = resourceIdentifier;
 	}
 
 	public List<String> getAllowedOrigins() {
@@ -49,6 +58,10 @@ public class McpServerSecurityProperties {
 
 	public @Nullable List<String> getAllowedHosts() {
 		return allowedHosts;
+	}
+
+	public @Nullable String getResourceIdentifier() {
+		return resourceIdentifier;
 	}
 
 }

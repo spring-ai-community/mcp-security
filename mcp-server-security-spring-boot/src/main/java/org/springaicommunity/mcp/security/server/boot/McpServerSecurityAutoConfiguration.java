@@ -17,12 +17,14 @@
 package org.springaicommunity.mcp.security.server.boot;
 
 import org.springaicommunity.mcp.security.server.config.McpServerOAuth2Configurer;
+import org.springaicommunity.mcp.security.server.oauth2.metadata.ResourceIdentifier;
 
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.boot.autoconfigure.AutoConfiguration;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnWebApplication;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
+import org.springframework.boot.context.properties.source.InvalidConfigurationPropertyValueException;
 import org.springframework.boot.security.autoconfigure.web.servlet.ConditionalOnDefaultServletWebSecurity;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerAutoConfiguration;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerProperties;
@@ -68,9 +70,24 @@ class McpServerSecurityAutoConfiguration {
 				if (!CollectionUtils.isEmpty(mcpProperties.getAllowedHosts())) {
 					mcpAuthorization.allowedHosts(mcpProperties.getAllowedHosts());
 				}
+				var resourceIdentifier = mcpProperties.getResourceIdentifier();
+				if (resourceIdentifier != null) {
+					mcpAuthorization.resource(toResourceIdentifier(resourceIdentifier));
+				}
 				mcpCustomizers.orderedStream().forEach(customizer -> customizer.customize(mcpAuthorization));
 			})
 			.build();
+	}
+
+	private static ResourceIdentifier toResourceIdentifier(String uri) {
+		try {
+			return ResourceIdentifier.uri(uri);
+		}
+		catch (IllegalArgumentException ex) {
+			// Reported by Spring Boot's InvalidConfigurationPropertyValueFailureAnalyzer
+			throw new InvalidConfigurationPropertyValueException(
+					McpServerSecurityProperties.CONFIG_PREFIX + ".resource-identifier", uri, ex.getMessage());
+		}
 	}
 
 }

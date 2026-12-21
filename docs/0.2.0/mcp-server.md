@@ -43,6 +43,9 @@ spring.ai.mcp.server.protocol=STREAMABLE
 
 # The issuer URI of the authorization server
 spring.security.oauth2.resourceserver.jwt.issuer-uri=http://localhost:9000
+
+# RECOMMENDED: the public URL of the MCP server, see "Audience validation" below
+spring.ai.mcp.server.security.resource-identifier=https://mcp.example.com/mcp
 ```
 
 That's it. When `spring.security.oauth2.resourceserver.jwt.issuer-uri` is set, the auto-configuration
@@ -54,8 +57,7 @@ the properties, and can override them:
 ```java
 @Bean
 Customizer<McpServerOAuth2Configurer> mcpServerOAuth2Customizer() {
-    return mcp -> mcp.resource(ResourceIdentifier.uri("https://mcp.example.com/mcp"))
-            .validateAudienceClaim(true);
+    return mcp -> mcp.validateAudienceClaim(true);
 }
 ```
 
@@ -180,16 +182,19 @@ class McpServerConfiguration {
 ### Audience validation
 
 With `validateAudienceClaim(true)`, the MCP server only accepts tokens whose `aud` claim contains its resource
-identifier, as required by the
+identifier, the [RFC 8707](https://datatracker.ietf.org/doc/html/rfc8707) resource indicator, as required by the
 [MCP specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization#token-audience-binding-and-validation).
 This prevents another MCP server that uses the same authorization server from replaying its tokens to yours.
 
-Set the resource identifier to the public URL of your MCP server, with `ResourceIdentifier.uri(...)`:
+The resource identifier is the public URL of your MCP server. Set it with `ResourceIdentifier.uri(...)`:
 
 ```java
 mcpAuthorization.resource(ResourceIdentifier.uri("https://mcp.example.com/mcp"))
         .validateAudienceClaim(true);
 ```
+
+With `mcp-server-security-spring-boot`, set the `spring.ai.mcp.server.security.resource-identifier` property instead.
+It only applies to the auto-configured `SecurityFilterChain`.
 
 It is also used for the `resource` of the protected resource metadata, and for the `resource_metadata` URL in the
 `WWW-Authenticate` header.

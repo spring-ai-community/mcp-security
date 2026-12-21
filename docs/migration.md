@@ -13,6 +13,7 @@
 | `spring.ai.mcp.client.authorization.dynamic-client-registration.allow-loopback-addresses` | `spring.ai.mcp.client.authorization.allow-loopback-addresses` |
 | -                                                                               | `spring.ai.mcp.client.authorization.cimd.enabled` (default `true`) |
 | -                                                                               | `spring.ai.mcp.client.authorization.base-url` (default: from the request) |
+| -                                                                               | `spring.ai.mcp.server.security.resource-identifier` (default: from the request) |
 
 ### Tokens are obtained for authenticated users only, and stored by principal name
 
