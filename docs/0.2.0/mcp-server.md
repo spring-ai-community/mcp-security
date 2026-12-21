@@ -194,6 +194,10 @@ mcpAuthorization.resource(ResourceIdentifier.uri("https://mcp.example.com/mcp"))
 It is also used for the `resource` of the protected resource metadata, and for the `resource_metadata` URL in the
 `WWW-Authenticate` header.
 
+The protected resource metadata is only served at that `resource_metadata` URL, e.g.
+`/.well-known/oauth-protected-resource/mcp`. Other metadata URLs, including the root
+`/.well-known/oauth-protected-resource`, return `404`.
+
 By default, the resource identifier is `ResourceIdentifier.path("/mcp")`: the scheme, host and port come from the
 request, from the `Host` header, or from the `X-Forwarded-*` headers when forwarded headers are enabled. Clients choose
 these headers, so with `validateAudienceClaim(true)`, a client can send a token issued for

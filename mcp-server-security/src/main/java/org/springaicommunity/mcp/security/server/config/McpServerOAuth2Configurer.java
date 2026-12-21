@@ -24,6 +24,7 @@ import jakarta.servlet.Filter;
 import org.jspecify.annotations.Nullable;
 import org.springaicommunity.mcp.security.server.oauth2.authentication.BearerResourceMetadataTokenAuthenticationEntryPoint;
 import org.springaicommunity.mcp.security.server.oauth2.jwt.AudienceValidationJwtDecoder;
+import org.springaicommunity.mcp.security.server.oauth2.metadata.ProtectedResourceMetadataPathFilter;
 import org.springaicommunity.mcp.security.server.oauth2.metadata.ResourceIdentifier;
 import org.springaicommunity.mcp.security.server.web.OriginValidationFilter;
 
@@ -193,6 +194,9 @@ public class McpServerOAuth2Configurer extends AbstractHttpConfigurer<McpServerO
 				.protectedResourceMetadataCustomizer(getProtectedMetadataCustomizer(issuerUri)));
 			this.oauth2ResourceServerCustomizer.customize(resourceServer);
 		});
+		// Only serve the metadata at the URL from the WWW-Authenticate header
+		http.addFilterAfter(postProcess(new ProtectedResourceMetadataPathFilter(this.resourceIdentifier)),
+				CorsFilter.class);
 		if (this.sessionBindingConfigurer != null) {
 			this.sessionBindingConfigurer.addObjectPostProcessor(delegatingObjectPostProcessor());
 			this.sessionBindingConfigurer.init(http);

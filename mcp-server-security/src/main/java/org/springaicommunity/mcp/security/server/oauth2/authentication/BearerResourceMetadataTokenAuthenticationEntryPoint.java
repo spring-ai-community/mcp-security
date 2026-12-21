@@ -26,7 +26,6 @@ import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.oauth2.server.resource.web.BearerTokenAuthenticationEntryPoint;
 import org.springframework.security.web.AuthenticationEntryPoint;
 import org.springframework.util.Assert;
-import org.springframework.web.util.UriComponentsBuilder;
 
 /**
  * Entrypoint wrapping a {@link BearerTokenAuthenticationEntryPoint} and ensuring the
@@ -44,35 +43,13 @@ public final class BearerResourceMetadataTokenAuthenticationEntryPoint implement
 
 	public BearerResourceMetadataTokenAuthenticationEntryPoint(ResourceIdentifier resourceIdentifier) {
 		Assert.notNull(resourceIdentifier, "resourceIdentifier cannot be null");
-		this.delegate
-			.setResourceMetadataParameterResolver((request) -> buildResourceMetadataUrl(request, resourceIdentifier));
+		this.delegate.setResourceMetadataParameterResolver(resourceIdentifier::getResourceMetadataUrl);
 	}
 
 	@Override
 	public void commence(HttpServletRequest request, HttpServletResponse response,
 			AuthenticationException authException) throws IOException, ServletException {
 		this.delegate.commence(request, response, authException);
-	}
-
-	private static String buildResourceMetadataUrl(HttpServletRequest request, ResourceIdentifier resourceIdentifier) {
-		var resource = resourceIdentifier.getResource(request);
-		var path = UriComponentsBuilder.fromUriString(resource).build().getPath();
-		if (path == null) {
-			path = "";
-		}
-		// Keep the context path in front of the well-known path, so that the metadata is
-		// served by this application
-		// A request to /ctx/mcp will have a www-authenticate location
-		// /ctx/.well-known/oauth-protected-resource/mcp, not /.wk/opr/ctx/mcp
-		var contextPath = request.getContextPath();
-		if (!path.equals(contextPath) && !path.startsWith(contextPath + "/")) {
-			contextPath = "";
-		}
-		return UriComponentsBuilder.fromUriString(resource)
-			.replacePath(contextPath + "/.well-known/oauth-protected-resource" + path.substring(contextPath.length()))
-			.replaceQuery(null)
-			.fragment(null)
-			.toUriString();
 	}
 
 }

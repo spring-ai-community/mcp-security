@@ -100,7 +100,9 @@ class BearerResourceMetadataTokenAuthenticationEntryPointTest {
 			"/ctx, https://mcp.example.com/ctxfoo/mcp, https://mcp.example.com/.well-known/oauth-protected-resource/ctxfoo/mcp",
 			"/ctx, https://mcp.example.com, https://mcp.example.com/.well-known/oauth-protected-resource",
 			// no context path
-			"'', https://mcp.example.com/mcp, https://mcp.example.com/.well-known/oauth-protected-resource/mcp" })
+			"'', https://mcp.example.com/mcp, https://mcp.example.com/.well-known/oauth-protected-resource/mcp",
+			// already encoded
+			"'', https://mcp.example.com/my%20mcp, https://mcp.example.com/.well-known/oauth-protected-resource/my%20mcp" })
 	void commenceWithUriAndContextPathThenResourceMetadataIncludesContextPathOnce(String contextPath, String uri,
 			String expected) throws Exception {
 		var uriEntryPoint = new BearerResourceMetadataTokenAuthenticationEntryPoint(ResourceIdentifier.uri(uri));
