@@ -32,10 +32,12 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.clearInvocations;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 /**
@@ -85,7 +87,7 @@ class ClientIdMetadataDocumentRegisteredClientRepositoryTest {
 		}
 
 		@Test
-		void findByIdWhenNotInCacheThenReturnNull() {
+		void findByIdWhenNotUrlThenReturnNull() {
 			assertThat(repository.findById("id")).isNull();
 		}
 
@@ -128,8 +130,7 @@ class ClientIdMetadataDocumentRegisteredClientRepositoryTest {
 				assertThat(resultClient.getClientId()).isEqualTo(clientId);
 
 				// Verify it was not cached
-				assertThat(repository.findById(clientId)).isNull();
-				repository.findByClientId(clientId);
+				assertThat(repository.findById(clientId)).isNotNull();
 				verify(metadataDocumentResolver, times(2)).resolve(any(URI.class));
 			}
 
@@ -152,7 +153,7 @@ class ClientIdMetadataDocumentRegisteredClientRepositoryTest {
 			}
 
 			@Test
-			void cacheExpiredThenEvictAndResolveAgain() throws Exception {
+			void cacheExpiredThenResolveAgain() throws Exception {
 				// Cache for 0 seconds (expires immediately)
 				ClientIdMetadataDocumentResolver.Result result = new ClientIdMetadataDocumentResolver.Result(
 						clientRegistration, new ClientIdMetadataDocumentResolver.ResponseAttributes(0));
@@ -164,9 +165,8 @@ class ClientIdMetadataDocumentRegisteredClientRepositoryTest {
 				// Wait a bit to ensure it's expired
 				Thread.sleep(10);
 
-				// Verify it was evicted and not found by ID
-				assertThat(repository.findById(clientId)).isNull();
-				repository.findByClientId(clientId);
+				// Verify it was evicted and resolved again
+				assertThat(repository.findById(clientId)).isNotNull();
 				verify(metadataDocumentResolver, times(2)).resolve(any(URI.class));
 			}
 
@@ -193,26 +193,26 @@ class ClientIdMetadataDocumentRegisteredClientRepositoryTest {
 			}
 
 			@Test
-			void whenFullThenEvictEldest() {
+			void whenFullThenEvictEldest() throws Exception {
 				repository.findByClientId("https://example.com/one");
 				repository.findByClientId("https://example.com/two");
 				repository.findByClientId("https://example.com/three");
 
-				assertThat(repository.findById("https://example.com/one")).isNull();
-				assertThat(repository.findById("https://example.com/two")).isNotNull();
-				assertThat(repository.findById("https://example.com/three")).isNotNull();
+				assertCached("https://example.com/two");
+				assertCached("https://example.com/three");
+				assertNotCached("https://example.com/one");
 			}
 
 			@Test
-			void whenFullThenEvictLeastRecentlyUsed() {
+			void whenFullThenEvictLeastRecentlyUsed() throws Exception {
 				repository.findByClientId("https://example.com/one");
 				repository.findByClientId("https://example.com/two");
 				repository.findByClientId("https://example.com/one");
 				repository.findByClientId("https://example.com/three");
 
-				assertThat(repository.findById("https://example.com/one")).isNotNull();
-				assertThat(repository.findById("https://example.com/two")).isNull();
-				assertThat(repository.findById("https://example.com/three")).isNotNull();
+				assertCached("https://example.com/one");
+				assertCached("https://example.com/three");
+				assertNotCached("https://example.com/two");
 			}
 
 			@Test
@@ -223,27 +223,40 @@ class ClientIdMetadataDocumentRegisteredClientRepositoryTest {
 				repository.setCacheMaxSize(3);
 				repository.findByClientId("https://example.com/three");
 
-				assertThat(repository.findById("https://example.com/one")).isNotNull();
-				assertThat(repository.findById("https://example.com/two")).isNotNull();
-				assertThat(repository.findById("https://example.com/three")).isNotNull();
+				assertCached("https://example.com/one");
+				assertCached("https://example.com/two");
+				assertCached("https://example.com/three");
 			}
 
 			@Test
-			void whenLoweredThenEvictLeastRecentlyUsed() {
+			void whenLoweredThenEvictLeastRecentlyUsed() throws Exception {
 				repository.findByClientId("https://example.com/one");
 				repository.findByClientId("https://example.com/two");
 				repository.findByClientId("https://example.com/one");
 
 				repository.setCacheMaxSize(1);
 
-				assertThat(repository.findById("https://example.com/one")).isNotNull();
-				assertThat(repository.findById("https://example.com/two")).isNull();
+				assertCached("https://example.com/one");
+				assertNotCached("https://example.com/two");
 			}
 
 			@Test
 			void whenNotPositiveThenThrowIllegalArgumentException() {
 				assertThatIllegalArgumentException().isThrownBy(() -> repository.setCacheMaxSize(0))
 					.withMessage("cacheMaxSize must be greater than 0");
+			}
+
+			// Lookups reorder the cache: check cached clients before uncached ones
+			private void assertCached(String clientId) {
+				clearInvocations(metadataDocumentResolver);
+				assertThat(repository.findById(clientId)).isNotNull();
+				verifyNoInteractions(metadataDocumentResolver);
+			}
+
+			private void assertNotCached(String clientId) throws Exception {
+				clearInvocations(metadataDocumentResolver);
+				assertThat(repository.findById(clientId)).isNotNull();
+				verify(metadataDocumentResolver).resolve(URI.create(clientId));
 			}
 
 		}
