@@ -38,6 +38,8 @@ import org.springframework.web.util.UriUtils;
  * resource this MCP server does not protect.
  *
  * @author Daniel Garnier-Moiroux
+ * @see <a href="https://datatracker.ietf.org/doc/html/rfc9728">RFC 9728 OAuth 2.0
+ * Protected Resource Metadata</a>
  */
 public final class ProtectedResourceMetadataPathFilter extends OncePerRequestFilter {
 

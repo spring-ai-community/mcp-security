@@ -85,6 +85,8 @@ public class McpServerOAuth2Configurer extends AbstractHttpConfigurer<McpServerO
 	 * metadata and to validate the {@code aud} claim. Defaults to
 	 * {@code ResourceIdentifier.path("/mcp")}.
 	 * @see #validateAudienceClaim(boolean)
+	 * @see <a href="https://datatracker.ietf.org/doc/html/rfc8707">RFC 8707 Resource
+	 * Indicators for OAuth 2.0</a>
 	 */
 	public McpServerOAuth2Configurer resource(ResourceIdentifier resourceIdentifier) {
 		Assert.notNull(resourceIdentifier, "resourceIdentifier cannot be null");
