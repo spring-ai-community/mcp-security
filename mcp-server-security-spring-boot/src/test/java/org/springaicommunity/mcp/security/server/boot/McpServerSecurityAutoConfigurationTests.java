@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 import org.springaicommunity.mcp.security.server.config.McpServerOAuth2Configurer;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
+import org.springframework.boot.context.properties.source.InvalidConfigurationPropertyValueException;
 import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
 import org.springframework.boot.security.autoconfigure.web.servlet.ServletWebSecurityAutoConfiguration;
 import org.springframework.boot.security.oauth2.server.resource.autoconfigure.OAuth2ResourceServerAutoConfiguration;
@@ -106,6 +107,39 @@ class McpServerSecurityAutoConfigurationTests {
 			});
 	}
 
+	@Test
+	void resourceIdentifierProperty() {
+		this.contextRunner
+			.withPropertyValues("spring.security.oauth2.resourceserver.jwt.issuer-uri=https://example.com/issuer",
+					"spring.ai.mcp.server.security.resource-identifier=https://mcp.example.com/mcp")
+			.withUserConfiguration(RejectingJwtDecoderConfiguration.class)
+			.run((context) -> {
+				assertThat(context).hasNotFailed();
+				var metadata = get(context, "/.well-known/oauth-protected-resource/mcp", "http://localhost:8080");
+				assertThat(metadata.getStatus()).isEqualTo(200);
+				assertThat(metadata.getContentAsString()).contains("\"resource\":\"https://mcp.example.com/mcp\"");
+				assertThat(get(context, "/mcp", "http://localhost:8080").getHeader(HttpHeaders.WWW_AUTHENTICATE))
+					.contains("resource_metadata=\"https://mcp.example.com/.well-known/oauth-protected-resource/mcp\"");
+			});
+	}
+
+	@Test
+	void invalidResourceIdentifierProperty() {
+		this.contextRunner
+			.withPropertyValues("spring.security.oauth2.resourceserver.jwt.issuer-uri=https://example.com/issuer",
+					"spring.ai.mcp.server.security.resource-identifier=/mcp")
+			.withUserConfiguration(RejectingJwtDecoderConfiguration.class)
+			.run((context) -> {
+				assertThat(context).hasFailed();
+				assertThat(context.getStartupFailure()).rootCause()
+					.isInstanceOfSatisfying(InvalidConfigurationPropertyValueException.class, (ex) -> {
+						assertThat(ex.getName()).isEqualTo("spring.ai.mcp.server.security.resource-identifier");
+						assertThat(ex.getValue()).isEqualTo("/mcp");
+						assertThat(ex.getReason()).isEqualTo("uri must be an absolute URI with a host");
+					});
+			});
+	}
+
 	private static MockHttpServletResponse get(ApplicationContext context, String path, String origin)
 			throws Exception {
 		var request = new MockHttpServletRequest("GET", path);
@@ -134,6 +168,18 @@ class McpServerSecurityAutoConfigurationTests {
 				});
 				mcp.allowedOrigins(List.of("https://bean.example.com"));
 			};
+		}
+
+	}
+
+	@Configuration(proxyBeanMethods = false)
+	static class RejectingJwtDecoderConfiguration {
+
+		@Bean
+		Customizer<McpServerOAuth2Configurer> rejectingJwtDecoderCustomizer() {
+			return (mcp) -> mcp.jwtDecoder((token) -> {
+				throw new BadJwtException("rejected");
+			});
 		}
 
 	}
