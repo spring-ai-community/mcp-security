@@ -31,6 +31,14 @@ import org.springframework.util.Assert;
  * <p>
  * It tracks session activity, and purges session bindings when the session has been
  * inactive for more than two days.
+ * <p>
+ * <b>NOTE:</b> This is a simplified implementation that MAY be used in a production
+ * environment. However, bindings are kept in local memory with no size limit: every new
+ * session adds one, and it is only removed after the session timeout. It may not suit
+ * deployments with many sessions, or horizontally-scaled deployments where sessions must
+ * be shared between instances. The expectation is that the consuming application will
+ * provide its own implementation of {@link McpSessionBindingRepository} that meets the
+ * requirements of its deployment environment.
  *
  * @author Daniel Garnier-Moiroux
  */
