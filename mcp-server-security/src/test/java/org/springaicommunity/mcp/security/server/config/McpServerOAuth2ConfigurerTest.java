@@ -16,6 +16,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.springaicommunity.mcp.security.server.oauth2.authentication.BearerResourceMetadataTokenAuthenticationEntryPoint;
 import org.springaicommunity.mcp.security.server.oauth2.jwt.AudienceValidationJwtDecoder;
+import org.springaicommunity.mcp.security.server.oauth2.metadata.ProtectedResourceMetadataPathFilter;
 import org.springaicommunity.mcp.security.server.oauth2.metadata.ResourceIdentifier;
 import org.springaicommunity.mcp.security.server.session.InMemoryMcpSessionBindingRepository;
 import org.springaicommunity.mcp.security.server.session.McpSessionFilter;
@@ -72,15 +73,17 @@ class McpServerOAuth2ConfigurerTest {
 	@Test
 	void postProcessors(@Autowired @Qualifier("allComponentsRecorder") PostProcessorRecorder recorder) {
 		assertThat(recorder.getPostProcessedClasses()).containsExactlyInAnyOrder(
-				BearerResourceMetadataTokenAuthenticationEntryPoint.class, AudienceValidationJwtDecoder.class,
-				OriginValidationFilter.class, McpSessionFilter.class, InMemoryMcpSessionBindingRepository.class);
+				BearerResourceMetadataTokenAuthenticationEntryPoint.class, ProtectedResourceMetadataPathFilter.class,
+				AudienceValidationJwtDecoder.class, OriginValidationFilter.class, McpSessionFilter.class,
+				InMemoryMcpSessionBindingRepository.class);
 	}
 
 	@Test
 	void postProcessorsDefaultJwtDecoder(
 			@Autowired @Qualifier("defaultDecoderRecorder") PostProcessorRecorder recorder) {
 		assertThat(recorder.getPostProcessedClasses()).containsExactlyInAnyOrder(
-				BearerResourceMetadataTokenAuthenticationEntryPoint.class, NimbusJwtDecoder.class);
+				BearerResourceMetadataTokenAuthenticationEntryPoint.class, ProtectedResourceMetadataPathFilter.class,
+				NimbusJwtDecoder.class);
 	}
 
 	@Test
@@ -127,6 +130,22 @@ class McpServerOAuth2ConfigurerTest {
 			.exchange();
 
 		assertThat(resp).hasStatus(HttpStatus.OK).bodyJson().extractingPath("$.resource").isEqualTo(RESOURCE_URI);
+	}
+
+	@Test
+	void rootProtectedResourceMetadataThenNotFound() {
+		var resp = this.mvc.get().uri("http://attacker.example.com/.well-known/oauth-protected-resource").exchange();
+
+		assertThat(resp).hasStatus(HttpStatus.NOT_FOUND);
+	}
+
+	@Test
+	void otherProtectedResourceMetadataThenNotFound() {
+		var resp = this.mvc.get()
+			.uri("http://attacker.example.com/.well-known/oauth-protected-resource/other")
+			.exchange();
+
+		assertThat(resp).hasStatus(HttpStatus.NOT_FOUND);
 	}
 
 	@Configuration(proxyBeanMethods = false)

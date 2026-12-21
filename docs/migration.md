@@ -201,6 +201,13 @@ The `ResourceIdentifier` constructor is removed, use its static factories. Repla
 from the `Host` and `X-Forwarded-*` headers of the request. See
 [Audience validation](0.2.0/mcp-server.md#audience-validation).
 
+### Protected resource metadata is only served at its `resource_metadata` URL
+
+In 0.1.15, the MCP server served protected resource metadata at every URL under
+`/.well-known/oauth-protected-resource`, including the root. Now, only the URL from the `resource_metadata` parameter
+of the `WWW-Authenticate` header is served, e.g. `/.well-known/oauth-protected-resource/mcp`. Other URLs return `404`.
+MCP clients use the `WWW-Authenticate` header first, so they are not affected.
+
 ### New: modern protocol (`2026-07-28`)
 
 Nothing to migrate. With Spring AI 2.1+, connections with

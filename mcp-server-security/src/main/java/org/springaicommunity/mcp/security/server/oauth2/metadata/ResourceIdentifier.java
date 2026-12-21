@@ -36,6 +36,8 @@ import org.springframework.web.util.UriComponentsBuilder;
  */
 public final class ResourceIdentifier {
 
+	static final String WELL_KNOWN_PATH = "/.well-known/oauth-protected-resource";
+
 	private final @Nullable String path;
 
 	private final @Nullable String uri;
@@ -106,6 +108,34 @@ public final class ResourceIdentifier {
 			.replacePath(request.getContextPath() + this.path)
 			.replaceQuery(null)
 			.fragment(null)
+			.toUriString();
+	}
+
+	/**
+	 * The URL of the protected resource metadata, built by inserting
+	 * {@code /.well-known/oauth-protected-resource} after the context path when the
+	 * resource is served by this application, otherwise after the host.
+	 */
+	public String getResourceMetadataUrl(HttpServletRequest request) {
+		var resource = getResource(request);
+		var path = UriComponentsBuilder.fromUriString(resource).build().getPath();
+		if (path == null) {
+			path = "";
+		}
+		// Keep the context path in front of the well-known path, so that the metadata is
+		// served by this application: /ctx/mcp has its metadata at
+		// /ctx/.well-known/oauth-protected-resource/mcp, not
+		// /.well-known/oauth-protected-resource/ctx/mcp
+		var contextPath = request.getContextPath();
+		if (!path.equals(contextPath) && !path.startsWith(contextPath + "/")) {
+			contextPath = "";
+		}
+		return UriComponentsBuilder.fromUriString(resource)
+			.replacePath(contextPath + WELL_KNOWN_PATH + path.substring(contextPath.length()))
+			.replaceQuery(null)
+			.fragment(null)
+			// the resource is already encoded
+			.build(true)
 			.toUriString();
 	}
 
