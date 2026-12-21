@@ -54,7 +54,8 @@ the properties, and can override them:
 ```java
 @Bean
 Customizer<McpServerOAuth2Configurer> mcpServerOAuth2Customizer() {
-    return mcp -> mcp.validateAudienceClaim(true);
+    return mcp -> mcp.resource(ResourceIdentifier.uri("https://mcp.example.com/mcp"))
+            .validateAudienceClaim(true);
 }
 ```
 
@@ -151,6 +152,12 @@ class McpServerConfiguration {
                             // REQUIRED: the issuerURI
                             mcpAuthorization.authorizationServer(issuerUrl);
 
+                            // RECOMMENDED: the public URL of the MCP server.
+                            // Defaults to the `/mcp` path on the host of the request.
+                            // See "Audience validation" below
+                            //
+                            // mcpAuthorization.resource(ResourceIdentifier.uri("https://mcp.example.com/mcp"));
+
                             // OPTIONAL: enforce the `aud` claim in the JWT token.
                             // Not all authorization servers support resource indicators,
                             // so it may be absent. Defaults to `false`.
@@ -169,6 +176,30 @@ class McpServerConfiguration {
     }
 }
 ```
+
+### Audience validation
+
+With `validateAudienceClaim(true)`, the MCP server only accepts tokens whose `aud` claim contains its resource
+identifier, as required by the
+[MCP specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization#token-audience-binding-and-validation).
+This prevents another MCP server that uses the same authorization server from replaying its tokens to yours.
+
+Set the resource identifier to the public URL of your MCP server, with `ResourceIdentifier.uri(...)`:
+
+```java
+mcpAuthorization.resource(ResourceIdentifier.uri("https://mcp.example.com/mcp"))
+        .validateAudienceClaim(true);
+```
+
+It is also used for the `resource` of the protected resource metadata, and for the `resource_metadata` URL in the
+`WWW-Authenticate` header.
+
+By default, the resource identifier is `ResourceIdentifier.path("/mcp")`: the scheme, host and port come from the
+request, from the `Host` header, or from the `X-Forwarded-*` headers when forwarded headers are enabled. Clients choose
+these headers, so with `validateAudienceClaim(true)`, a client can send a token issued for
+`https://other-server.example.com/mcp` with `Host: other-server.example.com`, and the server accepts it. Only use
+`ResourceIdentifier.path(...)` with audience validation when the MCP server can only be reached through a proxy that
+sets the `Host` and `X-Forwarded-*` headers.
 
 ## Special case: only secure tool calls with OAuth2
 

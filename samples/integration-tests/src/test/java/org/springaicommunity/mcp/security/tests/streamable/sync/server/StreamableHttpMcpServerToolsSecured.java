@@ -61,7 +61,7 @@ public class StreamableHttpMcpServerToolsSecured {
 			auth.requestMatchers("/mcp").permitAll();
 			auth.anyRequest().denyAll();
 		}).with(mcpServerOAuth2(), (mcpAuthorization) -> {
-			mcpAuthorization.authorizationServer(issuerUrl).resourcePath("/mcp");
+			mcpAuthorization.authorizationServer(issuerUrl);
 		})
 			// MCP inspector
 			.cors(cors -> cors.configurationSource(new AllowAllCorsConfigurationSource()))
