@@ -173,6 +173,82 @@ class ClientIdMetadataDocumentRegisteredClientRepositoryTest {
 		}
 
 		@Nested
+		class CacheMaxSize {
+
+			private final RegisteredClient client = RegisteredClient.withId("id")
+				.clientId("client-id")
+				.authorizationGrantType(AuthorizationGrantType.AUTHORIZATION_CODE)
+				.clientAuthenticationMethod(ClientAuthenticationMethod.NONE)
+				.redirectUri("https://example.com/callback")
+				.build();
+
+			@BeforeEach
+			void setUp() throws Exception {
+				repository.setCacheMaxSize(2);
+				when(metadataDocumentResolver.resolve(any(URI.class))).thenAnswer(
+						invocation -> new ClientIdMetadataDocumentResolver.Result(OAuth2ClientRegistration.builder()
+							.clientId(invocation.getArgument(0, URI.class).toString())
+							.build(), new ClientIdMetadataDocumentResolver.ResponseAttributes(60)));
+				when(registeredClientConverter.convert(any())).thenReturn(client);
+			}
+
+			@Test
+			void whenFullThenEvictEldest() {
+				repository.findByClientId("https://example.com/one");
+				repository.findByClientId("https://example.com/two");
+				repository.findByClientId("https://example.com/three");
+
+				assertThat(repository.findById("https://example.com/one")).isNull();
+				assertThat(repository.findById("https://example.com/two")).isNotNull();
+				assertThat(repository.findById("https://example.com/three")).isNotNull();
+			}
+
+			@Test
+			void whenFullThenEvictLeastRecentlyUsed() {
+				repository.findByClientId("https://example.com/one");
+				repository.findByClientId("https://example.com/two");
+				repository.findByClientId("https://example.com/one");
+				repository.findByClientId("https://example.com/three");
+
+				assertThat(repository.findById("https://example.com/one")).isNotNull();
+				assertThat(repository.findById("https://example.com/two")).isNull();
+				assertThat(repository.findById("https://example.com/three")).isNotNull();
+			}
+
+			@Test
+			void whenRaisedThenKeepEntries() {
+				repository.findByClientId("https://example.com/one");
+				repository.findByClientId("https://example.com/two");
+
+				repository.setCacheMaxSize(3);
+				repository.findByClientId("https://example.com/three");
+
+				assertThat(repository.findById("https://example.com/one")).isNotNull();
+				assertThat(repository.findById("https://example.com/two")).isNotNull();
+				assertThat(repository.findById("https://example.com/three")).isNotNull();
+			}
+
+			@Test
+			void whenLoweredThenEvictLeastRecentlyUsed() {
+				repository.findByClientId("https://example.com/one");
+				repository.findByClientId("https://example.com/two");
+				repository.findByClientId("https://example.com/one");
+
+				repository.setCacheMaxSize(1);
+
+				assertThat(repository.findById("https://example.com/one")).isNotNull();
+				assertThat(repository.findById("https://example.com/two")).isNull();
+			}
+
+			@Test
+			void whenNotPositiveThenThrowIllegalArgumentException() {
+				assertThatIllegalArgumentException().isThrownBy(() -> repository.setCacheMaxSize(0))
+					.withMessage("cacheMaxSize must be greater than 0");
+			}
+
+		}
+
+		@Nested
 		class Invalid {
 
 			@Test

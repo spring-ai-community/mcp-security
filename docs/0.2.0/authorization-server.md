@@ -249,6 +249,15 @@ var restClient = RestClient.builder()
 repository.setMetadataDocumentResolver(new DefaultClientIdMetadataDocumentResolver(restClient));
 ```
 
+The repository looks up clients before the user logs in, so anyone can make the authorization server fetch a
+document from a URL of their choice. It caches resolved clients in memory, keeping up to 1000 clients by default
+(change it with `setCacheMaxSize`). For public deployments, consider:
+- Restricting which hosts may serve client metadata documents, with a custom `UrlValidator` passed to
+  `setClientIdUrlValidator`.
+- Rate-limiting the authorization endpoint.
+- Providing your own `RegisteredClientRepository`, for example with a shared cache, if you have many clients or run
+  several instances.
+
 The authorization server validates the redirect URI in an authorization request against
 the redirect URIs from the client metadata document. Some clients, such as Claude Code, use a dynamic port with
 the `localhost` host. To support those clients, configure `LocalhostWildcardPortValidator`

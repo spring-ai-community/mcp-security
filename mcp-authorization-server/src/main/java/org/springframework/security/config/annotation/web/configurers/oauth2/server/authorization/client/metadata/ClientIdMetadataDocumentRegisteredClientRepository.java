@@ -16,8 +16,10 @@
 package org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.client.metadata;
 
 import java.net.URI;
+import java.util.Collections;
+import java.util.Iterator;
+import java.util.LinkedHashMap;
 import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
 import org.slf4j.Logger;
@@ -39,6 +41,14 @@ import org.springframework.util.Assert;
  * <p>
  * Implementations MUST validate both the client ID url and metadata through custom
  * {@link ClientMetadataValidator} and {@link ClientIdMetadataDocumentResolver}.
+ * <p>
+ * <b>NOTE:</b> This is a simplified implementation that MAY be used in a production
+ * environment. However, it keeps resolved clients in a local, size-bounded in-memory
+ * cache, so it may not suit deployments with a large number of clients, or
+ * horizontally-scaled deployments where each instance fetches and caches documents on its
+ * own. The expectation is that the consuming application will provide its own
+ * implementation of {@link RegisteredClientRepository} that meets the requirements of its
+ * deployment environment.
  *
  * @author Joe Grandja
  * @author Daniel Garnier-Moiroux
@@ -51,7 +61,9 @@ public final class ClientIdMetadataDocumentRegisteredClientRepository implements
 
 	private static final Logger log = LoggerFactory.getLogger(ClientIdMetadataDocumentRegisteredClientRepository.class);
 
-	private final Cache cache = new Cache();
+	private static final int DEFAULT_CACHE_MAX_SIZE = 1000;
+
+	private final Cache cache = new Cache(DEFAULT_CACHE_MAX_SIZE);
 
 	private Converter<OAuth2ClientRegistration, RegisteredClient> registeredClientConverter = new OAuth2ClientRegistrationRegisteredClientConverter();
 
@@ -69,13 +81,13 @@ public final class ClientIdMetadataDocumentRegisteredClientRepository implements
 	@Override
 	@Nullable public RegisteredClient findById(String id) {
 		Assert.hasText(id, "id cannot be empty");
-		return this.cache.getById(id);
+		return this.cache.get(id);
 	}
 
 	@Override
 	@Nullable public RegisteredClient findByClientId(String clientId) {
 		Assert.hasText(clientId, "clientId cannot be empty");
-		RegisteredClient cachedRegisteredClient = this.cache.getByClientId(clientId);
+		RegisteredClient cachedRegisteredClient = this.cache.get(clientId);
 		if (cachedRegisteredClient != null) {
 			return cachedRegisteredClient;
 		}
@@ -160,47 +172,60 @@ public final class ClientIdMetadataDocumentRegisteredClientRepository implements
 		this.urlValidator = urlValidator;
 	}
 
+	/**
+	 * Set the maximum number of clients kept in the cache. When full, the least recently
+	 * used client is evicted. Lowering the limit evicts the least recently used clients
+	 * that no longer fit. Defaults to {@value #DEFAULT_CACHE_MAX_SIZE}.
+	 * @param cacheMaxSize the maximum number of cached clients
+	 */
+	public void setCacheMaxSize(int cacheMaxSize) {
+		Assert.isTrue(cacheMaxSize > 0, "cacheMaxSize must be greater than 0");
+		this.cache.setMaxSize(cacheMaxSize);
+	}
+
 	private static final class Cache {
 
-		private final Map<String, CacheEntry> clientIdToEntry = new ConcurrentHashMap<>();
+		private final Map<String, CacheEntry> entries = Collections
+			.synchronizedMap(new LinkedHashMap<>(16, 0.75f, true) {
+				@Override
+				protected boolean removeEldestEntry(Map.Entry<String, CacheEntry> eldest) {
+					return size() > Cache.this.maxSize;
+				}
+			});
 
-		private final Map<String, CacheEntry> idToEntry = new ConcurrentHashMap<>();
+		// Guarded by the entries lock
+		private int maxSize;
 
-		@Nullable private RegisteredClient getById(String id) {
-			Assert.hasText(id, "id cannot be empty");
-			CacheEntry cacheEntry = this.idToEntry.get(id);
-			if (cacheEntry == null) {
-				return null;
-			}
-			if (cacheEntry.isExpired()) {
-				evict(cacheEntry.registeredClient);
-				return null;
-			}
-			return cacheEntry.registeredClient;
+		private Cache(int maxSize) {
+			this.maxSize = maxSize;
 		}
 
-		@Nullable private RegisteredClient getByClientId(String clientId) {
-			Assert.hasText(clientId, "clientId cannot be empty");
-			CacheEntry cacheEntry = this.clientIdToEntry.get(clientId);
+		private void setMaxSize(int maxSize) {
+			synchronized (this.entries) {
+				this.maxSize = maxSize;
+				// Iteration follows access order, eldest first
+				Iterator<String> keys = this.entries.keySet().iterator();
+				while (this.entries.size() > maxSize) {
+					keys.next();
+					keys.remove();
+				}
+			}
+		}
+
+		@Nullable private RegisteredClient get(String clientId) {
+			CacheEntry cacheEntry = this.entries.get(clientId);
 			if (cacheEntry == null) {
 				return null;
 			}
 			if (cacheEntry.isExpired()) {
-				evict(cacheEntry.registeredClient);
+				this.entries.remove(clientId, cacheEntry);
 				return null;
 			}
 			return cacheEntry.registeredClient;
 		}
 
 		private void put(RegisteredClient registeredClient, long expiryMillis) {
-			CacheEntry cacheEntry = new CacheEntry(registeredClient, expiryMillis);
-			this.clientIdToEntry.put(registeredClient.getClientId(), cacheEntry);
-			this.idToEntry.put(registeredClient.getId(), cacheEntry);
-		}
-
-		private void evict(RegisteredClient registeredClient) {
-			this.clientIdToEntry.remove(registeredClient.getClientId());
-			this.idToEntry.remove(registeredClient.getId());
+			this.entries.put(registeredClient.getClientId(), new CacheEntry(registeredClient, expiryMillis));
 		}
 
 		private record CacheEntry(RegisteredClient registeredClient, long expiryMillis) {
