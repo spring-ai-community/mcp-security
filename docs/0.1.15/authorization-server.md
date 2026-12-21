@@ -178,6 +178,36 @@ ClientIdMetadataDocumentRegisteredClientRepository cimdClientRepository() {
 }
 ```
 
+> [!WARNING]
+> **Server-side request forgery (SSRF).** With CIMD enabled, the authorization server fetches `client_id`
+> URLs sent by unauthenticated clients. The default components only enforce HTTPS: `ClientIdUrlValidator`
+> does not restrict hosts or IP addresses, and `new DefaultClientIdMetadataDocumentResolver()` uses a default
+> `RestClient`. In production, you are expected to:
+> - Restrict which hosts can be reached. Prefer checking resolved IP addresses in the HTTP client (reject
+>   loopback, private, link-local and other reserved ranges), or route requests through an egress proxy. A
+>   custom `UrlValidator` alone does not protect against DNS rebinding.
+> - Configure timeouts, disable redirects, and limit the response size.
+>
+> See [MCP Security Best Practices: SSRF](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices#server-side-request-forgery-ssrf).
+
+To configure the HTTP client, pass a `RestClient` to `DefaultClientIdMetadataDocumentResolver`. It must
+register the `OAuth2ClientRegistrationHttpMessageConverter`:
+
+```java
+var httpClient = HttpClient.newBuilder()
+        .followRedirects(HttpClient.Redirect.NEVER)
+        .connectTimeout(Duration.ofSeconds(5))
+        .build();
+var requestFactory = new JdkClientHttpRequestFactory(httpClient);
+requestFactory.setReadTimeout(Duration.ofSeconds(5));
+var restClient = RestClient.builder()
+        .requestFactory(requestFactory)
+        .configureMessageConverters(converters -> converters
+                .addCustomConverter(new OAuth2ClientRegistrationHttpMessageConverter()))
+        .build();
+repository.setMetadataDocumentResolver(new DefaultClientIdMetadataDocumentResolver(restClient));
+```
+
 The authorization server validates the redirect URI in an authorization request against
 the redirect URIs from the client metadata document. Some clients, such as Claude Code, use a dynamic port with
 the `localhost` host. To support those clients, configure `LocalhostWildcardPortValidator`

@@ -28,6 +28,10 @@ import org.springframework.web.client.RestClient;
 
 /**
  * Resolve Client ID Metadata from a {@code client_id} URL.
+ * <p>
+ * The default {@link RestClient} applies no SSRF protections. In production, provide a
+ * {@link RestClient} that restricts reachable addresses, disables redirects and sets
+ * timeouts.
  *
  * @author Joe Grandja
  * @author Daniel Garnier-Moiroux

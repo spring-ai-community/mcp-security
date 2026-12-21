@@ -22,10 +22,11 @@ import java.net.URI;
  * Default implementation of {@link UrlValidator} that enforces HTTPS URLs and optionally
  * allows HTTP loopback addresses.
  * <p>
- * For production use-cases, ensure your implementation security best practices.
+ * Hosts and IP addresses are not restricted. For production use-cases, ensure your
+ * implementation follows security best practices.
  *
- * @see <a
- * href="https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices#server-side-request-forgery-ssrf>Security
+ * @see <a href=
+ * "https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices#server-side-request-forgery-ssrf">Security
  * Best Practices: SSRF</a>
  */
 public class DefaultUrlValidator implements UrlValidator {
