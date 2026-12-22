@@ -13,29 +13,22 @@ class ProtectedResourceMetadataPathFilterTests {
 
 	@ParameterizedTest
 	@CsvSource({
-			// metadata of the resource
-			"path, /mcp, '', GET, /.well-known/oauth-protected-resource/mcp, 200",
-			"path, /mcp, /ctx, GET, /ctx/.well-known/oauth-protected-resource/mcp, 200",
-			"uri, https://mcp.example.com/mcp, '', GET, /.well-known/oauth-protected-resource/mcp, 200",
-			"uri, https://mcp.example.com/ctx/mcp, /ctx, GET, /ctx/.well-known/oauth-protected-resource/mcp, 200",
-			"uri, https://mcp.example.com, '', GET, /.well-known/oauth-protected-resource, 200",
-			// proxy maps https://mcp.example.com/* to /ctx/*
-			"uri, https://mcp.example.com/mcp, /ctx, GET, /ctx/.well-known/oauth-protected-resource/mcp, 200",
-			"uri, https://mcp.example.com/my%20mcp, '', GET, /.well-known/oauth-protected-resource/my%20mcp, 200",
-			// equivalent encodings
-			"path, /my mcp, '', GET, /.well-known/oauth-protected-resource/my%20mcp, 200",
-			"uri, https://mcp.example.com/~mcp, '', GET, /.well-known/oauth-protected-resource/%7Emcp, 200",
-			"uri, https://mcp.example.com/%7Emcp, '', GET, /.well-known/oauth-protected-resource/~mcp, 200",
-			"uri, https://mcp.example.com/a%2fb, '', GET, /.well-known/oauth-protected-resource/a%2Fb, 200",
-			// other metadata
+			// root metadata
 			"path, /mcp, '', GET, /.well-known/oauth-protected-resource, 404",
 			"path, /mcp, '', GET, /.well-known/oauth-protected-resource/, 404",
-			"path, /mcp, '', GET, /.well-known/oauth-protected-resource/other, 404",
+			"path, /mcp, '', GET, /.well-known/oauth%2Dprotected-resource, 404",
 			"path, /mcp, /ctx, GET, /ctx/.well-known/oauth-protected-resource, 404",
-			"path, /mcp, /ctx, GET, /ctx/.well-known/oauth-protected-resource/ctx/mcp, 404",
 			"uri, https://mcp.example.com/mcp, '', GET, /.well-known/oauth-protected-resource, 404",
 			"uri, https://mcp.example.com/mcp, /ctx, GET, /ctx/.well-known/oauth-protected-resource, 404",
-			"uri, https://mcp.example.com/mcp, /ctx, GET, /ctx/.well-known/oauth-protected-resource/ctx/mcp, 404",
+			// root metadata, when it is the metadata of the resource
+			"uri, https://mcp.example.com, '', GET, /.well-known/oauth-protected-resource, 200",
+			"uri, https://mcp.example.com/, '', GET, /.well-known/oauth-protected-resource, 200",
+			"uri, https://mcp.example.com/ctx, /ctx, GET, /ctx/.well-known/oauth-protected-resource, 200",
+			// other metadata
+			"path, /mcp, '', GET, /.well-known/oauth-protected-resource/mcp, 200",
+			"path, /mcp, '', GET, /.well-known/oauth-protected-resource/other, 200",
+			"path, /mcp, /ctx, GET, /ctx/.well-known/oauth-protected-resource/mcp, 200",
+			"uri, https://mcp.example.com/mcp, /ctx, GET, /ctx/.well-known/oauth-protected-resource/mcp, 200",
 			// not metadata
 			"path, /mcp, '', GET, /mcp, 200", "path, /mcp, '', POST, /.well-known/oauth-protected-resource, 200",
 			"path, /mcp, '', GET, /.well-known/openid-configuration, 200" })

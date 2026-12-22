@@ -139,15 +139,6 @@ class McpServerOAuth2ConfigurerTest {
 		assertThat(resp).hasStatus(HttpStatus.NOT_FOUND);
 	}
 
-	@Test
-	void otherProtectedResourceMetadataThenNotFound() {
-		var resp = this.mvc.get()
-			.uri("http://attacker.example.com/.well-known/oauth-protected-resource/other")
-			.exchange();
-
-		assertThat(resp).hasStatus(HttpStatus.NOT_FOUND);
-	}
-
 	@Configuration(proxyBeanMethods = false)
 	@EnableWebMvc
 	@EnableWebSecurity

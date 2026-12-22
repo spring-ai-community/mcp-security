@@ -78,13 +78,65 @@ class ResourceIdentifierTest {
 
 	@ParameterizedTest
 	@ValueSource(strings = { "", "/mcp", "mcp.example.com/mcp", "https://mcp.example.com/mcp#fragment",
-			"https://mcp example.com/mcp" })
+			"https://mcp example.com/mcp", "https://mcp.example.com/café", "https://mcp.example.com/mcp?q=café" })
 	void uri_ShouldThrowException_WhenUriIsInvalid(String uri) {
 		// when
 		Throwable thrown = catchThrowable(() -> ResourceIdentifier.uri(uri));
 
 		// then
 		assertThat(thrown).isInstanceOf(IllegalArgumentException.class);
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "https://mcp.example.com/caf%C3%A9", "https://mcp.example.com/my%20mcp",
+			"https://mcp.example.com/a%2Fb", "https://mcp.example.com:8443/mcp?tenant=a" })
+	void uri_ShouldAcceptEncodedUri(String uri) {
+		assertThat(ResourceIdentifier.uri(uri).getResource()).isEqualTo(uri);
+	}
+
+	@Test
+	void path_ShouldThrowException_WhenPathDoesNotStartWithSlash() {
+		// when
+		Throwable thrown = catchThrowable(() -> ResourceIdentifier.path("mcp"));
+
+		// then
+		assertThat(thrown).isInstanceOf(IllegalArgumentException.class).hasMessageContaining("path must start with /");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "/", "/mcp/" })
+	void path_ShouldThrowException_WhenPathEndsWithSlash(String path) {
+		// when
+		Throwable thrown = catchThrowable(() -> ResourceIdentifier.path(path));
+
+		// then
+		assertThat(thrown).isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("path must not end with /");
+	}
+
+	@ParameterizedTest
+	@ValueSource(strings = { "/café", "/my mcp" })
+	void path_ShouldThrowException_WhenPathIsNotEncoded(String path) {
+		// when
+		Throwable thrown = catchThrowable(() -> ResourceIdentifier.path(path));
+
+		// then
+		assertThat(thrown).isInstanceOf(IllegalArgumentException.class)
+			.hasMessageContaining("path must be percent-encoded");
+	}
+
+	@Test
+	void path_getResource_ShouldNotEncodeAgain() {
+		// given
+		var request = request("my.host.com");
+		request.setContextPath("/my%20ctx");
+		request.setRequestURI("/my%20ctx/other/path");
+
+		// when
+		String result = ResourceIdentifier.path("/caf%C3%A9").getResource(request);
+
+		// then
+		assertThat(result).isEqualTo("https://my.host.com:8443/my%20ctx/caf%C3%A9");
 	}
 
 	@Test
