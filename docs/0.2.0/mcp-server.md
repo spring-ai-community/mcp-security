@@ -44,7 +44,8 @@ spring.ai.mcp.server.protocol=STREAMABLE
 # The issuer URI of the authorization server
 spring.security.oauth2.resourceserver.jwt.issuer-uri=http://localhost:9000
 
-# RECOMMENDED: the public URL of the MCP server, see "Audience validation" below
+# RECOMMENDED: the public URL of the MCP server, see "Audience validation" below.
+# It does not turn on audience validation.
 spring.ai.mcp.server.security.resource-identifier=https://mcp.example.com/mcp
 ```
 
@@ -186,7 +187,10 @@ identifier, the [RFC 8707](https://datatracker.ietf.org/doc/html/rfc8707) resour
 [MCP specification](https://modelcontextprotocol.io/specification/2025-11-25/basic/authorization#token-audience-binding-and-validation).
 This prevents another MCP server that uses the same authorization server from replaying its tokens to yours.
 
-The resource identifier is the public URL of your MCP server. Set it with `ResourceIdentifier.uri(...)`:
+The resource identifier is the public URL of your MCP server. Set it with `ResourceIdentifier.uri(...)`. It is compared
+as-is with the `aud` claim, so write it percent-encoded, e.g. `https://mcp.example.com/caf%C3%A9`, not
+`https://mcp.example.com/café`. The application fails to start otherwise. The same applies to
+`ResourceIdentifier.path(...)`.
 
 ```java
 mcpAuthorization.resource(ResourceIdentifier.uri("https://mcp.example.com/mcp"))
@@ -194,14 +198,26 @@ mcpAuthorization.resource(ResourceIdentifier.uri("https://mcp.example.com/mcp"))
 ```
 
 With `mcp-server-security-spring-boot`, set the `spring.ai.mcp.server.security.resource-identifier` property instead.
-It only applies to the auto-configured `SecurityFilterChain`.
+It only applies to the auto-configured `SecurityFilterChain`. It does not turn on audience validation: also call
+`validateAudienceClaim(true)` in a `Customizer<McpServerOAuth2Configurer>` bean.
 
 It is also used for the `resource` of the protected resource metadata, and for the `resource_metadata` URL in the
-`WWW-Authenticate` header.
+`WWW-Authenticate` header. The root metadata URL, `/.well-known/oauth-protected-resource`, returns `404`: it would
+describe `https://mcp.example.com`, not your MCP server.
 
-The protected resource metadata is only served at that `resource_metadata` URL, e.g.
-`/.well-known/oauth-protected-resource/mcp`. Other metadata URLs, including the root
-`/.well-known/oauth-protected-resource`, return `404`.
+When the application has a context path, the `resource_metadata` URL keeps it in front of the well-known path if the
+path of the resource identifier starts with the context path. For example, with context path `/api`:
+
+| Resource identifier                | `resource_metadata` URL                                              |
+|------------------------------------|----------------------------------------------------------------------|
+| `https://mcp.example.com/api/mcp`  | `https://mcp.example.com/api/.well-known/oauth-protected-resource/mcp` |
+| `https://mcp.example.com/mcp`, behind a proxy that adds `/api` | `https://mcp.example.com/.well-known/oauth-protected-resource/mcp` |
+
+This does not work when a proxy adds a context path that is also the first segment of the public path, e.g. context
+path `/mcp` and resource identifier `https://mcp.example.com/mcp`.
+
+With several `SecurityFilterChain`s, only the one that matches `/.well-known/**` serves the protected resource metadata.
+With `ResourceIdentifier.uri(...)`, that chain uses its own resource identifier for every metadata URL.
 
 By default, the resource identifier is `ResourceIdentifier.path("/mcp")`: the scheme, host and port come from the
 request, from the `Host` header, or from the `X-Forwarded-*` headers when forwarded headers are enabled. Clients choose
@@ -209,6 +225,10 @@ these headers, so with `validateAudienceClaim(true)`, a client can send a token 
 `https://other-server.example.com/mcp` with `Host: other-server.example.com`, and the server accepts it. Only use
 `ResourceIdentifier.path(...)` with audience validation when the MCP server can only be reached through a proxy that
 sets the `Host` and `X-Forwarded-*` headers.
+
+When forwarded headers are enabled, the context path comes from the `X-Forwarded-Prefix` header, and it must be
+percent-encoded, e.g. `/my%20api`, not `/my api`. Otherwise, unauthenticated requests fail with HTTP `500` instead of
+`401`, because the `resource_metadata` URL of the `WWW-Authenticate` header cannot be built.
 
 ## Special case: only secure tool calls with OAuth2
 

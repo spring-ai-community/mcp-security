@@ -197,17 +197,17 @@ before using it.
 ### `McpServerOAuth2Configurer#resourcePath` is replaced with `resource(ResourceIdentifier)`
 
 The `ResourceIdentifier` constructor is removed, use its static factories. Replace `resourcePath("/mcp")` with
-`resource(ResourceIdentifier.path("/mcp"))`. With `validateAudienceClaim(true)`, use
+`resource(ResourceIdentifier.path("/mcp"))`. The path must be percent-encoded, e.g. `/caf%C3%A9`, not `/café`, and must not end with `/`. With `validateAudienceClaim(true)`, use
 `resource(ResourceIdentifier.uri("https://mcp.example.com/mcp"))` instead: with a path, the expected audience is built
 from the `Host` and `X-Forwarded-*` headers of the request. See
 [Audience validation](0.2.0/mcp-server.md#audience-validation).
 
-### Protected resource metadata is only served at its `resource_metadata` URL
+### The root protected resource metadata returns `404`
 
-In 0.1.15, the MCP server served protected resource metadata at every URL under
-`/.well-known/oauth-protected-resource`, including the root. Now, only the URL from the `resource_metadata` parameter
-of the `WWW-Authenticate` header is served, e.g. `/.well-known/oauth-protected-resource/mcp`. Other URLs return `404`.
-MCP clients use the `WWW-Authenticate` header first, so they are not affected.
+In 0.1.15, the MCP server served protected resource metadata at the root, `/.well-known/oauth-protected-resource`,
+with the origin of the server as `resource`. Now, it returns `404`, unless the resource identifier is the origin. MCP
+clients use the `resource_metadata` URL from the `WWW-Authenticate` header first, e.g.
+`/.well-known/oauth-protected-resource/mcp`, so they are not affected.
 
 ### New: modern protocol (`2026-07-28`)
 

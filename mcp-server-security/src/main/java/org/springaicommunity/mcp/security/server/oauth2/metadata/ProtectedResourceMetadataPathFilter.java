@@ -32,10 +32,17 @@ import org.springframework.web.util.UriComponentsBuilder;
 import org.springframework.web.util.UriUtils;
 
 /**
- * Returns {@code 404} for protected resource metadata requests other than
- * {@link ResourceIdentifier#getResourceMetadataUrl}, e.g. the root
- * {@code /.well-known/oauth-protected-resource}, which would otherwise describe a
- * resource this MCP server does not protect.
+ * Returns {@code 404} for the root protected resource metadata,
+ * {@code /.well-known/oauth-protected-resource}. By default, Spring Security serves a
+ * document for the root PRM, and the resource is the raw origin, e.g.
+ * {@code https://mcp.example.com}, which doesn't match the MCP server's resource
+ * identifier {@code https://mcp.example.com/mcp}. Using this, the client would get tokens
+ * with the wrong resource claim. Instead, we turn off PRM for the root.
+ * <p>
+ * There's a special case where the resource identifier is just an origin with no
+ * additional path, e.g. {@code https://mcp.example.com}. In that case,
+ * {@code /.well-known/oauth-protected-resource} is the valid metadata path and should be
+ * served.
  *
  * @author Daniel Garnier-Moiroux
  * @see <a href="https://datatracker.ietf.org/doc/html/rfc9728">RFC 9728 OAuth 2.0
@@ -56,21 +63,38 @@ public final class ProtectedResourceMetadataPathFilter extends OncePerRequestFil
 	@Override
 	protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain)
 			throws ServletException, IOException {
-		if (METADATA_REQUEST.matches(request) && !isMetadataPath(request)) {
-			// Not sendError: the error dispatch could require authentication
-			response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+		if (!METADATA_REQUEST.matches(request) || !isRootMetadata(request)) {
+			filterChain.doFilter(request, response);
 			return;
 		}
-		filterChain.doFilter(request, response);
+
+		// When the resource identifier is the origin, or the context path, the root is
+		// its metadata URL
+		if (isResourceMetadata(request)) {
+			filterChain.doFilter(request, response);
+			return;
+		}
+
+		// Not sendError: the error dispatch could require authentication
+		response.setStatus(HttpServletResponse.SC_NOT_FOUND);
+	}
+
+	private static boolean isRootMetadata(HttpServletRequest request) {
+		var requestPath = getRequestPath(request);
+		return requestPath.equals(ResourceIdentifier.WELL_KNOWN_PATH)
+				|| requestPath.equals(ResourceIdentifier.WELL_KNOWN_PATH + "/");
+	}
+
+	private boolean isResourceMetadata(HttpServletRequest request) {
+		return getRequestPath(request).equals(decode(getMetadataPath(request)));
 	}
 
 	/**
-	 * Compare decoded paths, so that equivalent encodings match, e.g. {@code %7E} and
-	 * {@code ~}.
+	 * Decoded path within the application, so that equivalent encodings match, e.g.
+	 * {@code %7E} and {@code ~}.
 	 */
-	private boolean isMetadataPath(HttpServletRequest request) {
-		var requestPath = request.getRequestURI().substring(request.getContextPath().length());
-		return decode(requestPath).equals(decode(getMetadataPath(request)));
+	private static String getRequestPath(HttpServletRequest request) {
+		return decode(request.getRequestURI().substring(request.getContextPath().length()));
 	}
 
 	private static String decode(String path) {

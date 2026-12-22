@@ -55,16 +55,23 @@ public final class ResourceIdentifier {
 	 * Resource identifier resolved from the current request: its scheme, host and port,
 	 * the context path, and the given {@code path}. The host comes from the request
 	 * headers, so prefer {@link #uri(String)}.
-	 * @param path the path of the resource, e.g. {@code /mcp}
+	 * @param path the percent-encoded path of the resource, e.g. {@code /mcp}, without a
+	 * terminating slash
 	 */
 	public static ResourceIdentifier path(String path) {
 		Assert.hasText(path, "path cannot be empty");
+		Assert.isTrue(path.startsWith("/"), "path must start with /");
+		// The metadata URL has no terminating slash, see getResourceMetadataUrl, and
+		// Spring Security builds the resource of the metadata from that URL
+		Assert.isTrue(!path.endsWith("/"), "path must not end with /");
+		assertEncoded(UriComponentsBuilder.fromPath(path), "path");
 		return new ResourceIdentifier(path, null);
 	}
 
 	/**
-	 * Fixed resource identifier, e.g. {@code https://mcp.example.com/mcp}.
-	 * @param uri the absolute URI of the resource
+	 * Fixed resource identifier, e.g. {@code https://mcp.example.com/mcp}. It is compared
+	 * as-is with the {@code aud} claim of tokens.
+	 * @param uri the absolute, percent-encoded URI of the resource
 	 */
 	public static ResourceIdentifier uri(String uri) {
 		Assert.hasText(uri, "uri cannot be empty");
@@ -77,7 +84,17 @@ public final class ResourceIdentifier {
 		}
 		Assert.isTrue(parsed.isAbsolute() && parsed.getHost() != null, "uri must be an absolute URI with a host");
 		Assert.isNull(parsed.getRawFragment(), "uri must not contain a fragment");
+		assertEncoded(UriComponentsBuilder.fromUriString(uri), "uri");
 		return new ResourceIdentifier(null, uri);
+	}
+
+	private static void assertEncoded(UriComponentsBuilder builder, String name) {
+		try {
+			builder.build(true);
+		}
+		catch (IllegalArgumentException ex) {
+			throw new IllegalArgumentException(name + " must be percent-encoded: " + ex.getMessage(), ex);
+		}
 	}
 
 	/**
@@ -108,11 +125,13 @@ public final class ResourceIdentifier {
 		if (this.uri != null) {
 			return this.uri;
 		}
-		return UriComponentsBuilder.fromUriString(UrlUtils.buildFullRequestUrl(request))
-			.replacePath(request.getContextPath() + this.path)
+		var origin = UriComponentsBuilder.fromUriString(UrlUtils.buildFullRequestUrl(request))
+			.replacePath(null)
 			.replaceQuery(null)
 			.fragment(null)
 			.toUriString();
+		// the context path and the path are already encoded
+		return origin + request.getContextPath() + this.path;
 	}
 
 	/**
@@ -125,6 +144,10 @@ public final class ResourceIdentifier {
 		var path = UriComponentsBuilder.fromUriString(resource).build().getPath();
 		if (path == null) {
 			path = "";
+		}
+		// RFC 9728 section 3.1: remove the terminating slash
+		if (path.endsWith("/")) {
+			path = path.substring(0, path.length() - 1);
 		}
 		// Keep the context path in front of the well-known path, so that the metadata is
 		// served by this application: /ctx/mcp has its metadata at

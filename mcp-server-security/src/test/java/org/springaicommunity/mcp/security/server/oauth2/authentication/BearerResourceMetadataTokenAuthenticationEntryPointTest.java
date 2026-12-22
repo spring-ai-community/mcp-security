@@ -101,6 +101,10 @@ class BearerResourceMetadataTokenAuthenticationEntryPointTest {
 			"/ctx, https://mcp.example.com, https://mcp.example.com/.well-known/oauth-protected-resource",
 			// no context path
 			"'', https://mcp.example.com/mcp, https://mcp.example.com/.well-known/oauth-protected-resource/mcp",
+			// terminating slash removed
+			"'', https://mcp.example.com/, https://mcp.example.com/.well-known/oauth-protected-resource",
+			"'', https://mcp.example.com/mcp/, https://mcp.example.com/.well-known/oauth-protected-resource/mcp",
+			"/ctx, https://mcp.example.com/ctx/, https://mcp.example.com/ctx/.well-known/oauth-protected-resource",
 			// already encoded
 			"'', https://mcp.example.com/my%20mcp, https://mcp.example.com/.well-known/oauth-protected-resource/my%20mcp" })
 	void commenceWithUriAndContextPathThenResourceMetadataIncludesContextPathOnce(String contextPath, String uri,
@@ -113,6 +117,17 @@ class BearerResourceMetadataTokenAuthenticationEntryPointTest {
 
 		assertThat(this.response.getHeaders(HttpHeaders.WWW_AUTHENTICATE))
 			.containsExactly("Bearer resource_metadata=\"" + expected + "\"");
+	}
+
+	@Test
+	void commenceWithEncodedContextPathThenResourceMetadataNotEncodedAgain() throws Exception {
+		this.request.setContextPath("/my%20ctx");
+		this.request.setRequestURI("/my%20ctx/mcp");
+
+		this.entryPoint.commence(this.request, this.response, new BadCredentialsException("unauthenticated"));
+
+		assertThat(this.response.getHeaders(HttpHeaders.WWW_AUTHENTICATE)).containsExactly(
+				"Bearer resource_metadata=\"https://example.com/my%20ctx/.well-known/oauth-protected-resource/mcp\"");
 	}
 
 	@Test
