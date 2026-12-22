@@ -21,6 +21,9 @@ import org.jspecify.annotations.Nullable;
 /**
  * Repository for managing MCP session bindings. Sessions are bound to a unique
  * identifier, typically the users' OAuth2 token {@code sub} claim.
+ * <p>
+ * Implementations must keep a binding for at least as long as the MCP transport keeps the
+ * session. A session without a binding is not restricted to a user.
  *
  * @author Daniel Garnier-Moiroux
  */

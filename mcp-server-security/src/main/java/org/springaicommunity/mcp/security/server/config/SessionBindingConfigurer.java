@@ -41,6 +41,9 @@ import org.springframework.util.StringUtils;
  * specific user identifier, as per Security Best Practices. When a session is
  * established, the session is bound to the principal's name (user id, client id, etc).
  * Subsequent calls using that Session ID must be made by the same user/client.
+ * <p>
+ * All authenticated requests in the filter chain must have a session binding ID, even
+ * when they do not use an MCP session. Otherwise, they are rejected with an HTTP 403.
  *
  * @author Daniel Garnier-Moiroux
  * @see <a href=
@@ -75,7 +78,8 @@ public final class SessionBindingConfigurer extends AbstractHttpConfigurer<Sessi
 
 	/**
 	 * Set the resolver used to extract the Session Binding ID from the context. This
-	 * could be the current OAuth2 Token {@code sub} claim, the API key id, etc.
+	 * could be the current OAuth2 Token {@code sub} claim, the API key id, etc. When the
+	 * resolver returns no ID, authenticated requests are rejected.
 	 * @param sessionBindingIdResolver the resolver
 	 * @return The {@link SessionBindingConfigurer} for further configuration.
 	 */

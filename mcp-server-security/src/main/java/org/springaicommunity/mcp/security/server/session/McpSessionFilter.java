@@ -36,6 +36,9 @@ import org.springframework.web.filter.OncePerRequestFilter;
 
 /**
  * Filter for binding and validating MCP sessions.
+ * <p>
+ * Authenticated requests without a session binding ID are rejected, as their sessions
+ * could not be bound. Sessions created by unauthenticated requests are not bound.
  *
  * @author Daniel Garnier-Moiroux
  */
@@ -56,6 +59,12 @@ public class McpSessionFilter extends OncePerRequestFilter {
 			throws ServletException, IOException {
 		var requestSessionId = request.getHeader(HttpHeaders.MCP_SESSION_ID);
 		var sessionBindingId = this.sessionBindingIdResolver.apply(request);
+		if (!StringUtils.hasText(sessionBindingId) && isAuthenticated()) {
+			logger.debug("Rejecting authenticated request: could not resolve a session binding ID");
+			throwError(response, "missing session binding id");
+			return;
+		}
+
 		if (StringUtils.hasText(requestSessionId)) {
 			var boundUserId = this.sessionBindingRepository.findSessionBindingId(requestSessionId);
 			if (boundUserId != null && !boundUserId.equals(sessionBindingId)) {
@@ -81,6 +90,10 @@ public class McpSessionFilter extends OncePerRequestFilter {
 		}
 	}
 
+	private boolean isAuthenticated() {
+		return this.trustResolver.isAuthenticated(SecurityContextHolder.getContext().getAuthentication());
+	}
+
 	private void throwError(HttpServletResponse response, String message) throws IOException {
 		response.sendError(HttpServletResponse.SC_FORBIDDEN, message);
 	}
@@ -91,6 +104,7 @@ public class McpSessionFilter extends OncePerRequestFilter {
 	 * thread locals.
 	 * <p>
 	 * Defaults to extracting the authentication's name from the {@link SecurityContext}.
+	 * When the resolver returns no ID, authenticated requests are rejected.
 	 * @param sessionBindingIdResolver the resolver to use
 	 */
 	public void setSessionBindingIdResolver(Function<HttpServletRequest, @Nullable String> sessionBindingIdResolver) {

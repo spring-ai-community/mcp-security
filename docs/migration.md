@@ -67,6 +67,13 @@ If you use your own consent page, set it with `McpAuthorizationServerConfigurer#
 (`McpConsentPageFilter.CONSENT_APPROVED_PARAMETER`) when the user approves. See
 [Custom consent page](0.2.0/authorization-server.md#custom-consent-page).
 
+### MCP server: session binding requires an ID
+
+This only applies if you turned on `sessionBinding(...)`, which is off by default. Authenticated requests without a
+session binding ID, for example with a token that has no `sub` claim, now get an HTTP 403 response. This applies to every
+endpoint secured by the same `SecurityFilterChain`, including requests that do not use an MCP session. To accept these
+tokens, set a `sessionBindingIdResolver(...)`. See [Session binding](0.2.0/mcp-server.md#session-binding).
+
 ### Hybrid flows are removed
 
 `OAuth2HybridSyncHttpRequestCustomizer` and `McpOAuth2HybridExchangeFilterFunction` are removed. Use

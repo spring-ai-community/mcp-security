@@ -27,9 +27,12 @@ import org.junit.jupiter.api.Test;
 
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
+import org.springframework.security.authentication.AnonymousAuthenticationToken;
 import org.springframework.security.authentication.TestingAuthenticationToken;
 import org.springframework.security.core.authority.AuthorityUtils;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.security.oauth2.jwt.Jwt;
+import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -170,6 +173,76 @@ class McpSessionFilterTests {
 		verify(this.sessionBindingRepository).findSessionBindingId("session1");
 		verify(this.sessionBindingRepository).bindSession("session2", "user1");
 		verify(filterChain).doFilter(request, response);
+	}
+
+	@Test
+	void authenticatedWithoutBindingIdCannotCreateSession() throws ServletException, IOException {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		FilterChain filterChain = mock(FilterChain.class);
+
+		SecurityContextHolder.getContext().setAuthentication(jwtWithoutSubject());
+
+		this.filter.doFilterInternal(request, response, filterChain);
+
+		assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_FORBIDDEN);
+		assertThat(response.getErrorMessage()).isEqualTo("missing session binding id");
+		verifyNoInteractions(filterChain, this.sessionBindingRepository);
+	}
+
+	@Test
+	void authenticatedWithoutBindingIdCannotUseUnboundSession() throws ServletException, IOException {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		request.addHeader(HttpHeaders.MCP_SESSION_ID, "session1");
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		FilterChain filterChain = mock(FilterChain.class);
+
+		SecurityContextHolder.getContext().setAuthentication(jwtWithoutSubject());
+
+		this.filter.doFilterInternal(request, response, filterChain);
+
+		assertThat(response.getStatus()).isEqualTo(HttpServletResponse.SC_FORBIDDEN);
+		verifyNoInteractions(filterChain);
+	}
+
+	@Test
+	void customResolverBindsTokenWithoutSubject()
+			throws ServletException, IOException, InvalidMcpSessionBindingException {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		response.addHeader(HttpHeaders.MCP_SESSION_ID, "session1");
+		FilterChain filterChain = mock(FilterChain.class);
+
+		JwtAuthenticationToken authentication = jwtWithoutSubject();
+		SecurityContextHolder.getContext().setAuthentication(authentication);
+		this.filter.setSessionBindingIdResolver(req -> authentication.getToken().getClaimAsString("client_id"));
+
+		this.filter.doFilterInternal(request, response, filterChain);
+
+		verify(filterChain).doFilter(request, response);
+		verify(this.sessionBindingRepository).bindSession("session1", "client1");
+	}
+
+	@Test
+	void anonymousSessionIsNotBound() throws ServletException, IOException, InvalidMcpSessionBindingException {
+		MockHttpServletRequest request = new MockHttpServletRequest();
+		MockHttpServletResponse response = new MockHttpServletResponse();
+		response.addHeader(HttpHeaders.MCP_SESSION_ID, "session1");
+		FilterChain filterChain = mock(FilterChain.class);
+
+		SecurityContextHolder.getContext()
+			.setAuthentication(new AnonymousAuthenticationToken("key", "anonymousUser",
+					AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
+
+		this.filter.doFilterInternal(request, response, filterChain);
+
+		verify(filterChain).doFilter(request, response);
+		verify(this.sessionBindingRepository, never()).bindSession(anyString(), anyString());
+	}
+
+	private static JwtAuthenticationToken jwtWithoutSubject() {
+		Jwt jwt = Jwt.withTokenValue("token").header("alg", "none").claim("client_id", "client1").build();
+		return new JwtAuthenticationToken(jwt, AuthorityUtils.NO_AUTHORITIES);
 	}
 
 }
