@@ -58,6 +58,14 @@ public class ConformanceSpringClientApplication {
 	private final DefaultUrlValidator URL_VALIDATOR = new DefaultUrlValidator(true);
 
 	public static void main(String[] args) {
+		// DefaultScenario visits this application with a JDK HttpClient, standing in for
+		// the user's browser. Each authorization takes 3 redirects: to the authorization
+		// server, to the callback, and back to the page. A scope step-up authorizes twice
+		// in a single visit, so 6 redirects. The JDK's default limit, 5, stops before the
+		// second token request. 10 leaves room for a third authorization, and still stops
+		// redirect loops. The JDK reads the property once, so set it before anything
+		// uses an HttpClient.
+		System.setProperty("jdk.httpclient.redirects.retrylimit", "10");
 		SpringApplication.run(ConformanceSpringClientApplication.class, args);
 	}
 

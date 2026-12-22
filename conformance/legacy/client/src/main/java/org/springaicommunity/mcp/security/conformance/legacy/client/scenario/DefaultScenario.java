@@ -32,6 +32,7 @@ import org.springaicommunity.mcp.security.client.sync.AuthenticationMcpTransport
 
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
 import org.springframework.boot.web.server.servlet.context.ServletWebServerApplicationContext;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.util.Assert;
 import org.springframework.web.client.RestClient;
@@ -74,9 +75,9 @@ public class DefaultScenario implements Scenario {
 			.build();
 
 		try {
-			testClient.get().uri("/initialize-mcp-client").retrieve().toBodilessEntity();
-			testClient.get().uri("/tools-list").retrieve().toBodilessEntity();
-			testClient.get().uri("/tools-call").retrieve().toBodilessEntity();
+			visit(testClient, "/initialize-mcp-client");
+			visit(testClient, "/tools-list");
+			visit(testClient, "/tools-call");
 		}
 		finally {
 			// Close the client (which will close the transport)
@@ -84,6 +85,16 @@ public class DefaultScenario implements Scenario {
 
 			System.out.println("Connection closed successfully");
 		}
+	}
+
+	/**
+	 * Visit a page, and fail if it does not load. When the HTTP client reaches its
+	 * redirect limit, it returns the last redirect, which is not an error for
+	 * {@link RestClient}.
+	 */
+	private static void visit(RestClient testClient, String path) {
+		var status = testClient.get().uri(path).retrieve().toBodilessEntity().getStatusCode();
+		Assert.state(status.isSameCodeAs(HttpStatus.OK), () -> "Expected 200 from " + path + " but got " + status);
 	}
 
 	private static RestClient buildTestClient(String testServerUrl) {
