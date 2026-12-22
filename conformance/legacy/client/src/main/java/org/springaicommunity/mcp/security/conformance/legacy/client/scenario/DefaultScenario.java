@@ -42,6 +42,8 @@ public class DefaultScenario implements Scenario {
 
 	private static final Logger log = LoggerFactory.getLogger(DefaultScenario.class);
 
+	public static final String TRANSPORT_NAME = "default-transport";
+
 	private final ServletWebServerApplicationContext serverCtx;
 
 	private final McpClientCustomizer<HttpClientStreamableHttpTransport.Builder> transportCustomizer;
@@ -65,7 +67,7 @@ public class DefaultScenario implements Scenario {
 		var baseUri = UriComponentsBuilder.fromUriString(serverUrl).replacePath(null).toUriString();
 		var path = UriComponentsBuilder.fromUriString(serverUrl).build().getPath();
 		var transportBuilder = HttpClientStreamableHttpTransport.builder(baseUri).endpoint(path);
-		transportCustomizer.customize("default-transport", transportBuilder);
+		transportCustomizer.customize(TRANSPORT_NAME, transportBuilder);
 		HttpClientStreamableHttpTransport transport = transportBuilder.build();
 
 		this.client = McpClient.sync(transport)
