@@ -32,6 +32,7 @@ import org.springframework.security.oauth2.server.authorization.OAuth2ClientRegi
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.converter.OAuth2ClientRegistrationRegisteredClientConverter;
+import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
 import org.springframework.util.Assert;
 
 /**
@@ -58,6 +59,12 @@ import org.springframework.util.Assert;
  * @see org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.DelegatingRegisteredClientRepository
  */
 public final class ClientIdMetadataDocumentRegisteredClientRepository implements RegisteredClientRepository {
+
+	/**
+	 * Name of the {@link ClientSettings} setting that is {@code true} for clients
+	 * resolved from a Client ID Metadata Document.
+	 */
+	public static final String CIMD_CLIENT_SETTING = "settings.client.mcp.client-id-metadata-document";
 
 	private static final Logger log = LoggerFactory.getLogger(ClientIdMetadataDocumentRegisteredClientRepository.class);
 
@@ -127,7 +134,13 @@ public final class ClientIdMetadataDocumentRegisteredClientRepository implements
 					e);
 		}
 		RegisteredClient registeredClient = this.registeredClientConverter.convert(clientRegistration);
-		registeredClient = RegisteredClient.from(registeredClient).id(clientId).clientId(clientId).build();
+		registeredClient = RegisteredClient.from(registeredClient)
+			.id(clientId)
+			.clientId(clientId)
+			.clientSettings(ClientSettings.withSettings(registeredClient.getClientSettings().getSettings())
+				.setting(CIMD_CLIENT_SETTING, true)
+				.build())
+			.build();
 		if (result.responseAttributes().cacheMaxAgeSeconds() >= 0) {
 			long cacheMaxAgeSeconds = result.responseAttributes().cacheMaxAgeSeconds();
 			this.cache.put(registeredClient, System.currentTimeMillis() + cacheMaxAgeSeconds * 1000);

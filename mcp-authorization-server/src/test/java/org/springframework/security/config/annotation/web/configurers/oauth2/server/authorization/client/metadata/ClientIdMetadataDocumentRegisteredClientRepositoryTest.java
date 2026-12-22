@@ -128,6 +128,9 @@ class ClientIdMetadataDocumentRegisteredClientRepositoryTest {
 				assertThat(resultClient).isNotNull();
 				assertThat(resultClient.getId()).isEqualTo(clientId);
 				assertThat(resultClient.getClientId()).isEqualTo(clientId);
+				Object cimdClient = resultClient.getClientSettings()
+					.getSetting(ClientIdMetadataDocumentRegisteredClientRepository.CIMD_CLIENT_SETTING);
+				assertThat(cimdClient).isEqualTo(true);
 
 				// Verify it was not cached
 				assertThat(repository.findById(clientId)).isNotNull();

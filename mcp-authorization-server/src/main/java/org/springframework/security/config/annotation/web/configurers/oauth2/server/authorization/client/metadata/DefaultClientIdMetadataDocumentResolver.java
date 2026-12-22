@@ -16,12 +16,16 @@
 package org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.client.metadata;
 
 import java.net.URI;
+import java.net.http.HttpClient;
+import java.time.Duration;
 import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.client.ClientHttpRequestFactory;
+import org.springframework.http.client.JdkClientHttpRequestFactory;
 import org.springframework.security.oauth2.server.authorization.OAuth2ClientRegistration;
 import org.springframework.security.oauth2.server.authorization.http.converter.OAuth2ClientRegistrationHttpMessageConverter;
 import org.springframework.web.client.RestClient;
@@ -29,14 +33,16 @@ import org.springframework.web.client.RestClient;
 /**
  * Resolve Client ID Metadata from a {@code client_id} URL.
  * <p>
- * The default {@link RestClient} applies no SSRF protections. In production, provide a
- * {@link RestClient} that restricts reachable addresses, disables redirects and sets
- * timeouts.
+ * The default {@link RestClient} sets timeouts, does not follow redirects and limits the
+ * response size, but does not restrict reachable addresses. In production, provide a
+ * {@link RestClient} that also does.
  *
  * @author Joe Grandja
  * @author Daniel Garnier-Moiroux
  */
 public final class DefaultClientIdMetadataDocumentResolver implements ClientIdMetadataDocumentResolver {
+
+	private static final Duration DEFAULT_TIMEOUT = Duration.ofSeconds(5);
 
 	private static final long DEFAULT_CACHE_MAX_AGE_SECONDS = 300; // 5 minutes
 
@@ -48,6 +54,8 @@ public final class DefaultClientIdMetadataDocumentResolver implements ClientIdMe
 
 	public DefaultClientIdMetadataDocumentResolver() {
 		this(RestClient.builder()
+			.requestFactory(defaultRequestFactory())
+			.requestInterceptor(new MaxResponseSizeInterceptor())
 			.configureMessageConverters((messageConverters) -> messageConverters
 				.addCustomConverter(new OAuth2ClientRegistrationHttpMessageConverter()))
 			.build());
@@ -55,6 +63,13 @@ public final class DefaultClientIdMetadataDocumentResolver implements ClientIdMe
 
 	public DefaultClientIdMetadataDocumentResolver(RestClient restClient) {
 		this.restClient = restClient;
+	}
+
+	private static ClientHttpRequestFactory defaultRequestFactory() {
+		var requestFactory = new JdkClientHttpRequestFactory(
+				HttpClient.newBuilder().connectTimeout(DEFAULT_TIMEOUT).build());
+		requestFactory.setReadTimeout(DEFAULT_TIMEOUT);
+		return requestFactory;
 	}
 
 	@Override

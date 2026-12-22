@@ -14,6 +14,8 @@
 | -                                                                               | `spring.ai.mcp.client.authorization.cimd.enabled` (default `true`) |
 | -                                                                               | `spring.ai.mcp.client.authorization.base-url` (default: from the request) |
 | -                                                                               | `spring.ai.mcp.server.security.resource-identifier` (default: from the request) |
+| -                                                                               | `spring.ai.mcp.authorizationserver.cimd.enabled` (default `false`) |
+| -                                                                               | `spring.ai.mcp.authorizationserver.cimd.allow-loopback-addresses` (default `false`) |
 
 ### Tokens are obtained for authenticated users only, and stored by principal name
 
@@ -66,6 +68,12 @@ If you use your own consent page, set it with `McpAuthorizationServerConfigurer#
 `authorizationEndpoint.consentPage(...)`, and post `consent_approved=true`
 (`McpConsentPageFilter.CONSENT_APPROVED_PARAMETER`) when the user approves. See
 [Custom consent page](0.2.0/authorization-server.md#custom-consent-page).
+
+### Authorization server: limits when fetching client metadata documents
+
+`new DefaultClientIdMetadataDocumentResolver()` now rejects documents larger than 5 kilobytes, the maximum recommended by
+the CIMD specification, and times out after 5 seconds. It always uses the JDK HTTP client. To change this, pass your own
+`RestClient`, with a `MaxResponseSizeInterceptor`.
 
 ### MCP server: session binding requires an ID
 

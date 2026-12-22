@@ -32,6 +32,3 @@ authorization-server-metadata-endpoint
 authorization-code-grant
 dpop (draft, not part of the 2026-07-28 spec)
 ```
-
-`authorization-server-metadata-endpoint` has a warning: Client ID Metadata Documents are recommended, but the
-auto-configuration does not enable them.
