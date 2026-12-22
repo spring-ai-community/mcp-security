@@ -1,0 +1,127 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+    <parent>
+        <groupId>org.springaicommunity</groupId>
+        <artifactId>mcp-security-parent</artifactId>
+        <version>0.2.0-SNAPSHOT</version>
+        <relativePath>../../../pom.xml</relativePath>
+    </parent>
+    <artifactId>conformance-legacy-client</artifactId>
+    <name>conformance-legacy-client</name>
+    <description>Conformance client for the legacy MCP protocol (2025-11-25), auth suite</description>
+
+    <properties>
+        <maven.deploy.skip>true</maven.deploy.skip>
+        <exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
+
+        <conformance.suite.version>0.2.0-alpha.12</conformance.suite.version>
+        <conformance.spec.version>2025-11-25</conformance.spec.version>
+        <!-- Scenarios to run, separated by whitespace. Override with -Dscenario=... -->
+        <scenario>
+            auth/metadata-default
+            auth/metadata-var1
+            auth/metadata-var2
+            auth/metadata-var3
+            auth/basic-cimd
+            auth/scope-from-www-authenticate
+            auth/scope-from-scopes-supported
+            auth/scope-omitted-when-undefined
+            auth/scope-step-up
+            auth/scope-retry-limit
+            auth/token-endpoint-auth-basic
+            auth/token-endpoint-auth-post
+            auth/token-endpoint-auth-none
+            auth/pre-registration
+        </scenario>
+    </properties>
+
+    <dependencies>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-webmvc</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-restclient</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.boot</groupId>
+            <artifactId>spring-boot-starter-oauth2-client</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springframework.ai</groupId>
+            <artifactId>spring-ai-starter-mcp-client</artifactId>
+        </dependency>
+        <dependency>
+            <groupId>org.springaicommunity</groupId>
+            <artifactId>mcp-client-security</artifactId>
+            <version>${project.version}</version>
+        </dependency>
+    </dependencies>
+
+    <build>
+        <plugins>
+            <plugin>
+                <groupId>org.springframework.boot</groupId>
+                <artifactId>spring-boot-maven-plugin</artifactId>
+                <configuration>
+                    <skip>false</skip>
+                </configuration>
+                <executions>
+                    <execution>
+                        <goals>
+                            <goal>repackage</goal>
+                        </goals>
+                    </execution>
+                </executions>
+            </plugin>
+            <plugin>
+                <groupId>org.codehaus.mojo</groupId>
+                <artifactId>exec-maven-plugin</artifactId>
+                <version>${exec-maven-plugin.version}</version>
+                <executions>
+                    <!-- Not bound to a phase, unless the "conformance" profile is active -->
+                    <execution>
+                        <id>conformance</id>
+                        <goals>
+                            <goal>exec</goal>
+                        </goals>
+                        <configuration>
+                            <executable>${project.basedir}/../../run-scenarios.sh</executable>
+                            <arguments>
+                                <argument>${conformance.suite.version}</argument>
+                                <argument>${conformance.spec.version}</argument>
+                                <argument>${project.build.directory}/${project.build.finalName}.jar</argument>
+                                <argument>${project.build.directory}/conformance</argument>
+                                <argument>${scenario}</argument>
+                            </arguments>
+                        </configuration>
+                    </execution>
+                </executions>
+            </plugin>
+        </plugins>
+    </build>
+
+    <profiles>
+        <profile>
+            <id>conformance</id>
+            <build>
+                <plugins>
+                    <plugin>
+                        <groupId>org.codehaus.mojo</groupId>
+                        <artifactId>exec-maven-plugin</artifactId>
+                        <executions>
+                            <execution>
+                                <id>conformance</id>
+                                <phase>integration-test</phase>
+                            </execution>
+                        </executions>
+                    </plugin>
+                </plugins>
+            </build>
+        </profile>
+    </profiles>
+
+</project>
