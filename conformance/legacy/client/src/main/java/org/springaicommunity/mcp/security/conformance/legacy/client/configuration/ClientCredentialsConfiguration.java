@@ -18,7 +18,7 @@ package org.springaicommunity.mcp.security.conformance.legacy.client.configurati
 
 import org.springaicommunity.mcp.security.conformance.legacy.client.condition.ConditionalOnScenario;
 import org.springaicommunity.mcp.security.conformance.legacy.client.scenario.ClientCredentialsScenario;
-import org.springaicommunity.mcp.security.conformance.legacy.client.scenario.PreRegisteredClient;
+import org.springaicommunity.mcp.security.conformance.legacy.client.PreRegisteredClient;
 import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
 

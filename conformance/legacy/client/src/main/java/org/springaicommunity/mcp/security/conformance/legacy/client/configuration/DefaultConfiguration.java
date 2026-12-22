@@ -27,7 +27,7 @@ import org.springaicommunity.mcp.security.client.sync.oauth2.registration.dcr.Dc
 import org.springaicommunity.mcp.security.conformance.legacy.client.ConformanceSpringClientApplication.ServerUrl;
 import org.springaicommunity.mcp.security.conformance.legacy.client.condition.ConditionalOnScenario;
 import org.springaicommunity.mcp.security.conformance.legacy.client.scenario.DefaultScenario;
-import org.springaicommunity.mcp.security.conformance.legacy.client.scenario.PreRegisteredClient;
+import org.springaicommunity.mcp.security.conformance.legacy.client.PreRegisteredClient;
 
 import org.springframework.ai.mcp.customizer.McpClientCustomizer;
 import org.springframework.beans.factory.annotation.Value;
