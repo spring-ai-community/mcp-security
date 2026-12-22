@@ -171,6 +171,7 @@ class McpServerConfiguration {
 
                             // OPTIONAL: bind the MCP session to the user's identity
                             // This ensures that a session created by a user can only be accessed by that user
+                            // Requests with a token without a "sub" claim are rejected, see "Session binding" below
                             //
                             // mcpAuthorization.sessionBinding(Customizer.withDefaults());
                         }
@@ -229,6 +230,82 @@ sets the `Host` and `X-Forwarded-*` headers.
 When forwarded headers are enabled, the context path comes from the `X-Forwarded-Prefix` header, and it must be
 percent-encoded, e.g. `/my%20api`, not `/my api`. Otherwise, unauthenticated requests fail with HTTP `500` instead of
 `401`, because the `resource_metadata` URL of the `WWW-Authenticate` header cannot be built.
+
+### Session binding
+
+With `sessionBinding(...)`, every authenticated request must have a session binding ID. By default, it is the name of
+the authentication: the `sub` claim of the token, or the ID of the API key. Authenticated requests without an ID get an
+HTTP 403 response.
+
+This applies to all authenticated requests that go through the `SecurityFilterChain`, not only to requests that use an
+MCP session. It includes MCP requests without a session, and any other endpoint secured by the same filter chain. To
+exclude other endpoints, secure them with a separate `SecurityFilterChain`.
+
+Some authorization servers issue tokens without a `sub` claim, for example with the `client_credentials` grant. To accept
+these tokens, set a resolver that returns another stable identifier:
+
+```java
+mcpAuthorization.sessionBinding(binding -> binding.sessionBindingIdResolver(request -> {
+    var authentication = SecurityContextHolder.getContext().getAuthentication();
+    if (authentication instanceof JwtAuthenticationToken jwt && !StringUtils.hasText(jwt.getName())) {
+        var clientId = jwt.getToken().getClaimAsString("client_id");
+        // The prefix avoids collisions between client IDs and user IDs
+        return StringUtils.hasText(clientId) ? "client:" + clientId : null;
+    }
+    if (authentication == null || authentication instanceof AnonymousAuthenticationToken) {
+        return null;
+    }
+    return authentication.getName();
+}));
+```
+
+Requests that are not authenticated do not need an ID, and the sessions they create are not bound. They cannot use a
+session that is bound to a user.
+
+#### Session binding repository
+
+Session bindings are stored in an `McpSessionBindingRepository`, separately from the sessions, which the MCP transport
+manages. By default, it is an `InMemoryMcpSessionBindingRepository`:
+
+- Bindings are kept in local memory. They are not shared between instances, and are lost on restart.
+- There is no limit on the number of bindings.
+- A binding is removed when its session receives no request for 48 hours. Change this with `setSessionTimeout(...)`.
+
+To use your own implementation, for example backed by a database, expose it as a bean, or call
+`binding.sessionBindingRepository(...)`. When `findSessionBindingId` returns `null`, the session is considered not bound.
+
+#### Align the session timeouts
+
+**A binding must outlive its session.** If the binding is removed first, the session is no longer bound, and any
+authenticated user who has the session ID can use it. Configure the MCP transport to evict idle sessions, and keep the
+timeout of the session binding repository at least twice as long: transports check for idle sessions periodically, so a
+session can stay for up to twice its idle timeout.
+
+The Spring AI WebMVC transport **does not evict idle sessions by default**. Set `sessionIdleTimeout` with a customizer:
+
+```java
+@Bean
+McpServerCustomizer<WebMvcStreamableServerTransportProvider.Builder> sessionIdleTimeoutCustomizer() {
+    return transport -> transport.sessionIdleTimeout(Duration.ofMinutes(30));
+}
+```
+
+If you set `spring.ai.mcp.server.streamable-http.keep-alive-interval`, the idle timeout must be longer than that interval.
+
+The default 48 hours for bindings works with this configuration. To use another value, expose the repository as a bean:
+
+```java
+@Bean
+McpSessionBindingRepository mcpSessionBindingRepository() {
+    var repository = new InMemoryMcpSessionBindingRepository();
+    repository.setSessionTimeout(Duration.ofHours(2));
+    return repository;
+}
+```
+
+The MCP Java SDK's `HttpServletStreamableServerTransportProvider` evicts idle sessions every 30 minutes by default, see
+`sessionSweepInterval(...)`. It keeps sessions that have an open stream, even when they receive no requests. Make sure
+that the timeout of the repository is longer than the time a client can keep a stream open without sending a request.
 
 ## Special case: only secure tool calls with OAuth2
 

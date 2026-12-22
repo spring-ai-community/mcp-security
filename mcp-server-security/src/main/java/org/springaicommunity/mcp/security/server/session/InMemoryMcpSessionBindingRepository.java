@@ -30,7 +30,8 @@ import org.springframework.util.Assert;
  * bindings in a {@code Map}.
  * <p>
  * It tracks session activity, and purges session bindings when the session has been
- * inactive for more than two days.
+ * inactive for more than two days. This timeout must be longer than the idle timeout of
+ * the MCP transport: a session that outlives its binding is no longer bound to a user.
  * <p>
  * <b>NOTE:</b> This is a simplified implementation that MAY be used in a production
  * environment. However, bindings are kept in local memory with no size limit: every new
@@ -80,7 +81,8 @@ public class InMemoryMcpSessionBindingRepository implements McpSessionBindingRep
 	}
 
 	/**
-	 * Sets the session timeout duration. Defaults to 2 days.
+	 * Sets the session timeout duration. Defaults to 2 days. Should be at least twice the
+	 * idle timeout of the MCP transport, so that bindings outlive their sessions.
 	 * @param sessionTimeout the session timeout
 	 */
 	public void setSessionTimeout(Duration sessionTimeout) {
