@@ -35,7 +35,7 @@ The build fails when a scenario fails. The output of each scenario is in `target
 
 ## Results
 
-All 14 scenarios pass:
+All 15 scenarios pass. `auth/client-credentials-basic` is an extension scenario, not part of the 2025-11-25 spec:
 
 ```
 auth/metadata-default
@@ -52,4 +52,5 @@ auth/token-endpoint-auth-basic
 auth/token-endpoint-auth-post
 auth/token-endpoint-auth-none
 auth/pre-registration
+auth/client-credentials-basic
 ```
