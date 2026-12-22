@@ -32,6 +32,9 @@
         <module>samples/modern/sample-mcp-server-modern</module>
         <module>samples/modern/sample-mcp-client-modern</module>
         <module>samples/integration-tests</module>
+
+        <!-- Conformance tests -->
+        <module>conformance/legacy/client</module>
     </modules>
 
     <scm>
@@ -364,7 +367,7 @@
                         <configuration>
                             <publishingServerId>central</publishingServerId>
                             <excludeArtifacts>
-                                mcp-security-parent,sample-mcp-client,sample-authorization-server,sample-mcp-server,sample-mcp-client-webclient,sample-mcp-server-secured-tools,sample-mcp-server-api-key,sample-mcp-server-modern,sample-mcp-client-modern,sample-mcp-client-modern-conformance,integration-tests
+                                mcp-security-parent,sample-mcp-client,sample-authorization-server,sample-mcp-server,sample-mcp-client-webclient,sample-mcp-server-secured-tools,sample-mcp-server-api-key,sample-mcp-server-modern,sample-mcp-client-modern,sample-mcp-client-modern-conformance,conformance-legacy-client,integration-tests
                             </excludeArtifacts>
                             <autoPublish>true</autoPublish>
                         </configuration>
