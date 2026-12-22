@@ -1,0 +1,24 @@
+server:
+  port: 9000
+
+spring:
+  main:
+    banner-mode: off
+  security:
+    user:
+      name: user
+      password: password
+    oauth2:
+      authorizationserver:
+        client:
+          conformance-client:
+            registration:
+              client-id: conformance-client
+              client-secret: "{noop}conformance-secret"
+              client-authentication-methods:
+                - client_secret_basic
+                - client_secret_post
+              authorization-grant-types:
+                - authorization_code
+              redirect-uris:
+                - http://127.0.0.1:3000/callback
