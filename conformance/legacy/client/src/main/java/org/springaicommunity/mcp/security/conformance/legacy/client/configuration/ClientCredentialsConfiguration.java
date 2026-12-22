@@ -17,9 +17,9 @@
 package org.springaicommunity.mcp.security.conformance.legacy.client.configuration;
 
 import org.springaicommunity.mcp.security.conformance.legacy.client.condition.ConditionalOnScenario;
-import org.springaicommunity.mcp.security.conformance.legacy.client.scenario.PreRegistrationScenario;
+import org.springaicommunity.mcp.security.conformance.legacy.client.scenario.ClientCredentialsScenario;
+import org.springaicommunity.mcp.security.conformance.legacy.client.scenario.PreRegisteredClient;
 import org.springaicommunity.mcp.security.client.sync.config.McpClientOAuth2Configurer;
-import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.McpClientRegistrationRepository;
 
 import org.springframework.context.annotation.Bean;
@@ -30,15 +30,14 @@ import org.springframework.security.oauth2.client.OAuth2AuthorizedClientService;
 import org.springframework.security.web.SecurityFilterChain;
 
 @Configuration
-@ConditionalOnScenario(included = { "auth/pre-registration", "auth/client-credentials-basic" })
-public class PreRegistrationConfiguration {
+@ConditionalOnScenario(included = "auth/client-credentials-basic")
+public class ClientCredentialsConfiguration {
 
 	@Bean
-	PreRegistrationScenario defaultScenario(McpClientRegistrationRepository clientRegistrationRepository,
-			McpMetadataDiscoveryService mcpMetadataDiscovery,
-			OAuth2AuthorizedClientService oAuth2AuthorizedClientService) {
-		return new PreRegistrationScenario(clientRegistrationRepository, mcpMetadataDiscovery,
-				oAuth2AuthorizedClientService);
+	ClientCredentialsScenario clientCredentialsScenario(McpClientRegistrationRepository clientRegistrationRepository,
+			PreRegisteredClient preRegisteredClient, OAuth2AuthorizedClientService authorizedClientService) {
+		return new ClientCredentialsScenario(clientRegistrationRepository, preRegisteredClient,
+				authorizedClientService);
 	}
 
 	@Bean

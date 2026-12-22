@@ -35,6 +35,17 @@
             auth/token-endpoint-auth-none
             auth/pre-registration
             auth/client-credentials-basic
+            auth/resource-mismatch
+            auth/offline-access-scope
+            auth/offline-access-not-supported
+            auth/authorization-server-migration
+            auth/iss-supported
+            auth/iss-not-advertised
+            auth/iss-supported-missing
+            auth/iss-wrong-issuer
+            auth/iss-unexpected
+            auth/iss-normalized
+            auth/metadata-issuer-mismatch
         </scenario>
     </properties>
 

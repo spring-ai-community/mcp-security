@@ -42,6 +42,7 @@ class McpClientController {
 
 	@GetMapping("/tools-list")
 	public String toolsList() {
+		this.scenario.getMcpClient().listTools();
 		return "OK";
 	}
 
