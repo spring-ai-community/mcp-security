@@ -18,7 +18,6 @@ package org.springaicommunity.mcp.security.conformance.legacy.client;
 
 import java.util.Optional;
 
-import org.springaicommunity.mcp.security.conformance.legacy.client.scenario.PreRegisteredClient;
 import org.springaicommunity.mcp.security.conformance.legacy.client.scenario.Scenario;
 import org.springaicommunity.mcp.security.client.sync.oauth2.metadata.McpMetadataDiscoveryService;
 import org.springaicommunity.mcp.security.client.sync.oauth2.registration.InMemoryMcpClientRegistrationRepository;
