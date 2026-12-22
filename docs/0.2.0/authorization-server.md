@@ -35,7 +35,8 @@ The auto-configuration backs off as soon as the application defines a `SecurityF
 own login page. Its filter chains are gone, and the following are not used:
 
 - The `spring.ai.mcp.authorizationserver.*` properties.
-- `Customizer<McpAuthorizationServerConfigurer>` beans.
+- `Customizer<McpAuthorizationServerConfigurer>` and `Customizer<ClientIdMetadataDocumentRegisteredClientRepository>`
+  beans.
 - Its `RegisteredClientRepository`. Spring Boot creates one only when clients are configured under
   `spring.security.oauth2.authorizationserver.client`. Otherwise, define your own.
 
@@ -192,7 +193,24 @@ CIMD is an alternative to DCR where the client identifies itself with a URL poin
 it hosts. The authorization server fetches that document to validate the client, instead of relying on a
 prior registration.
 
-To enable it, use the `cimd(true)` option in `McpAuthorizationServerConfigurer` (disabled by default):
+It is disabled by default. If you are using the Boot auto-configuration (`mcp-authorization-server-spring-boot`)
+without your own `SecurityFilterChain`, enable it with the following property:
+
+```properties
+spring.ai.mcp.authorizationserver.cimd.enabled=true
+# For development purposes, allow http://localhost client ID URLs (default: false)
+# spring.ai.mcp.authorizationserver.cimd.allow-loopback-addresses=true
+```
+
+The auto-configuration then creates a `RegisteredClientRepository` that supports CIMD, next to DCR (when enabled) and
+the clients configured under `spring.security.oauth2.authorizationserver.client`. When fetching metadata documents, it
+only connects to external IP addresses, does not follow redirects, times out after 5 seconds, and rejects documents
+larger than 5 kilobytes. Loopback redirect URIs, such as `http://localhost:8080/callback`, are always accepted, because
+native apps use them. If you declare your own `RegisteredClientRepository` bean, it is used instead, and must support
+CIMD, as shown below. To change how CIMD clients are resolved without replacing it, declare a
+`Customizer<ClientIdMetadataDocumentRegisteredClientRepository>` bean.
+
+If you are configuring the server manually, use the `cimd(true)` option in `McpAuthorizationServerConfigurer`:
 
 ```java
 @Bean
@@ -208,10 +226,10 @@ SecurityFilterChain securityFilterChain(HttpSecurity http) {
 ```
 
 When CIMD is enabled, the authorization server:
-- Advertises `client_id_metadata_document` in its authorization server metadata
+- Advertises `client_id_metadata_document_supported` in its authorization server metadata
 - Accepts client_id URLs and fetches the corresponding metadata document to look up the client
 
-You also need to declare a `ClientIdMetadataDocumentRegisteredClientRepository` bean, which is responsible
+Without the auto-configured repository, you also need to declare a `ClientIdMetadataDocumentRegisteredClientRepository` bean, which is responsible
 for fetching and validating the remote metadata document. If you also want to support traditionally registered
 clients (pre-registered or DCR) alongside CIMD, wrap both in a `DelegatingRegisteredClientRepository`.
 
@@ -229,13 +247,15 @@ ClientIdMetadataDocumentRegisteredClientRepository cimdClientRepository() {
 
 > [!WARNING]
 > **Server-side request forgery (SSRF).** With CIMD enabled, the authorization server fetches `client_id`
-> URLs sent by unauthenticated clients. The default components only enforce HTTPS: `ClientIdUrlValidator`
+> URLs sent by unauthenticated clients. When you declare the repository yourself, the default components only enforce HTTPS: `ClientIdUrlValidator`
 > does not restrict hosts or IP addresses, and `new DefaultClientIdMetadataDocumentResolver()` uses a default
 > `RestClient`. In production, you are expected to:
 > - Restrict which hosts can be reached. Prefer checking resolved IP addresses in the HTTP client (reject
 >   loopback, private, link-local and other reserved ranges), or route requests through an egress proxy. A
 >   custom `UrlValidator` alone does not protect against DNS rebinding.
-> - Configure timeouts, disable redirects, and limit the response size.
+> - Configure timeouts, disable redirects, and limit the response size. Only the default `RestClient` does
+>   this, with 5-second timeouts and a 5-kilobyte limit: when you pass your own, configure them yourself, and add a
+>   `MaxResponseSizeInterceptor`.
 >
 > See [MCP Security Best Practices: SSRF](https://modelcontextprotocol.io/docs/tutorials/security/security_best_practices#server-side-request-forgery-ssrf).
 
@@ -251,11 +271,56 @@ var requestFactory = new JdkClientHttpRequestFactory(httpClient);
 requestFactory.setReadTimeout(Duration.ofSeconds(5));
 var restClient = RestClient.builder()
         .requestFactory(requestFactory)
+        .requestInterceptor(new MaxResponseSizeInterceptor()) // 5 kilobytes
         .configureMessageConverters(converters -> converters
                 .addCustomConverter(new OAuth2ClientRegistrationHttpMessageConverter()))
         .build();
 repository.setMetadataDocumentResolver(new DefaultClientIdMetadataDocumentResolver(restClient));
 ```
+
+> [!WARNING]
+> **CIMD clients choose their own scopes.** The repository registers the clients with all the `scope` values from their
+> metadata document, and `DEFAULT_SCOPE_VALIDATOR` only checks requests against those values. By default, user consent is
+> the only protection against a client asking for a sensitive scope. DCR, in contrast, rejects registrations with scopes.
+
+To restrict the scopes with the Boot auto-configuration, customize its CIMD repository. Either ignore the scopes that are
+not allowed, with a registered client converter. The client is accepted, but requests for the other scopes fail with
+`invalid_scope`:
+
+```java
+@Bean
+Customizer<ClientIdMetadataDocumentRegisteredClientRepository> cimdRepositoryCustomizer() {
+    var allowedScopes = Set.of("mcp:read", "mcp:write");
+    var defaultConverter = new OAuth2ClientRegistrationRegisteredClientConverter();
+    return repository -> repository.setRegisteredClientConverter(
+            metadata -> RegisteredClient.from(defaultConverter.convert(metadata))
+                    .scopes(scopes -> scopes.retainAll(allowedScopes))
+                    .build());
+}
+```
+
+Or reject clients that list any other scope, with a metadata validator:
+
+```java
+@Bean
+Customizer<ClientIdMetadataDocumentRegisteredClientRepository> cimdRepositoryCustomizer() {
+    var allowedScopes = Set.of("mcp:read", "mcp:write");
+    var defaultValidator = new DefaultClientMetadataValidator(
+            // Accept loopback redirect URIs, used by native apps
+            new DefaultUrlValidator(true));
+    return repository -> repository.setMetadataValidator((clientId, metadata) -> {
+        defaultValidator.validate(clientId, metadata);
+        if (metadata.getScopes() != null && !allowedScopes.containsAll(metadata.getScopes())) {
+            throw new InvalidClientMetadataException(clientId, OAuth2ClientMetadataClaimNames.SCOPE);
+        }
+    });
+}
+```
+
+Both keep the protections of the auto-configured HTTP client. Calling `setMetadataDocumentResolver` or
+`setClientIdUrlValidator` in a customizer replaces them. Customizers do not apply when you declare the repository
+yourself, or define your own `SecurityFilterChain`: call the same setters on your repository instead, otherwise the scopes
+are not restricted.
 
 The repository looks up clients before the user logs in, so anyone can make the authorization server fetch a
 document from a URL of their choice. It caches resolved clients in memory, keeping up to 1000 clients by default
@@ -268,8 +333,10 @@ document from a URL of their choice. It caches resolved clients in memory, keepi
 
 The authorization server validates the redirect URI in an authorization request against
 the redirect URIs from the client metadata document. Some clients, such as Claude Code, use a dynamic port with
-the `localhost` host. To support those clients, configure `LocalhostWildcardPortValidator`
-alongside Spring Authorization Server's default scope validator:
+the `localhost` host. `CimdRedirectUriValidator` supports those clients: it accepts any port for the `localhost`
+redirect URIs of CIMD clients, and applies Spring Authorization Server's default rules to all other clients. The Boot
+auto-configuration uses it when CIMD is enabled. In your own `SecurityFilterChain`, configure it alongside the default
+scope validator:
 
 ```java
 @Bean
@@ -280,13 +347,32 @@ SecurityFilterChain securityFilterChain(
             .with(McpAuthorizationServerConfigurer.mcpAuthorizationServer(), mcp -> {
                 mcp.cimd(true);
                 mcp.authorizationCodeRequestValidator(
-                        new LocalhostWildcardPortValidator()
+                        new CimdRedirectUriValidator()
                                 .andThen(DEFAULT_SCOPE_VALIDATOR));
             })
             .formLogin(withDefaults())
             .build();
 }
 ```
+
+Setting your own validator replaces the default one. To add rules, with the Boot auto-configuration for example, combine
+it with `CimdRedirectUriValidator` and `DEFAULT_SCOPE_VALIDATOR`. Without `DEFAULT_SCOPE_VALIDATOR`, clients can request
+scopes they are not registered for:
+
+```java
+@Bean
+Customizer<McpAuthorizationServerConfigurer> mcpCustomizer() {
+    return mcp -> mcp.authorizationCodeRequestValidator(
+            new CimdRedirectUriValidator()
+                    .andThen(DEFAULT_SCOPE_VALIDATOR)
+                    .andThen(myValidator));
+}
+```
+
+`CimdRedirectUriValidator` recognizes the clients created by `ClientIdMetadataDocumentRegisteredClientRepository`. If you
+write your own CIMD repository, set `ClientIdMetadataDocumentRegisteredClientRepository.CIMD_CLIENT_SETTING` to `true` in
+the `ClientSettings` of its clients. To accept any `localhost` port for all clients, use `LocalhostWildcardPortValidator`
+instead.
 
 ## Consent
 

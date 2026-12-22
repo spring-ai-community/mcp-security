@@ -4,6 +4,11 @@ server:
 spring:
   main:
     banner-mode: off
+  ai:
+    mcp:
+      authorizationserver:
+        cimd:
+          enabled: true
   security:
     user:
       name: user

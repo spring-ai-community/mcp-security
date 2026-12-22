@@ -28,12 +28,54 @@ class McpOAuth2AuthorizationServerProperties {
 
 	private DynamicClientRegistration dynamicClientRegistration = new DynamicClientRegistration();
 
+	private Cimd cimd = new Cimd();
+
 	public DynamicClientRegistration getDynamicClientRegistration() {
 		return dynamicClientRegistration;
 	}
 
 	public void setDynamicClientRegistration(DynamicClientRegistration dynamicClientRegistration) {
 		this.dynamicClientRegistration = dynamicClientRegistration;
+	}
+
+	public Cimd getCimd() {
+		return cimd;
+	}
+
+	public void setCimd(Cimd cimd) {
+		this.cimd = cimd;
+	}
+
+	public static class Cimd {
+
+		/**
+		 * Enable support for Client ID Metadata Documents.
+		 */
+		private boolean enabled = false;
+
+		/**
+		 * Whether to allow client ID URLs on loopback addresses, such as
+		 * http://localhost. For development purposes. Loopback redirect URIs are always
+		 * allowed.
+		 */
+		private boolean allowLoopbackAddresses = false;
+
+		public boolean isEnabled() {
+			return enabled;
+		}
+
+		public void setEnabled(boolean enabled) {
+			this.enabled = enabled;
+		}
+
+		public boolean isAllowLoopbackAddresses() {
+			return allowLoopbackAddresses;
+		}
+
+		public void setAllowLoopbackAddresses(boolean allowLoopbackAddresses) {
+			this.allowLoopbackAddresses = allowLoopbackAddresses;
+		}
+
 	}
 
 	public static class DynamicClientRegistration {
