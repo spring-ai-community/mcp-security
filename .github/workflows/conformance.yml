@@ -5,8 +5,13 @@ on:
 
 jobs:
   conformance:
-    name: MCP conformance tests
+    name: MCP conformance tests (${{ matrix.protocol }})
     runs-on: ubuntu-latest
+    strategy:
+      # Run all scenarios of a protocol even when the other one fails
+      fail-fast: false
+      matrix:
+        protocol: [ legacy, modern ]
     steps:
       - name: Checkout source code
         uses: actions/checkout@v7
@@ -23,14 +28,13 @@ jobs:
         with:
           node-version: '22'
 
-      # --fail-at-end: run the modern scenarios even when a legacy scenario fails
-      - name: Run legacy and modern client scenarios
-        run: mvn verify -Pconformance -DskipTests --fail-at-end -pl conformance/legacy/client,conformance/modern/client -am
+      - name: Run ${{ matrix.protocol }} client scenarios
+        run: mvn verify -Pconformance -DskipTests -pl conformance/${{ matrix.protocol }}/client -am
 
       - name: Upload scenario logs
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: conformance-logs
-          path: conformance/**/target/conformance/
+          name: conformance-logs-${{ matrix.protocol }}
+          path: conformance/${{ matrix.protocol }}/client/target/conformance/
           if-no-files-found: ignore
