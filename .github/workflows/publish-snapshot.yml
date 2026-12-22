@@ -34,3 +34,6 @@ jobs:
           MAVEN_GPG_PASSPHRASE: ${{ secrets.SIGNING_PASSPHRASE }}
         run: |
           mvn -Pjavadoc -Prelease --batch-mode --update-snapshots deploy
+
+  conformance:
+    uses: ./.github/workflows/conformance.yml
