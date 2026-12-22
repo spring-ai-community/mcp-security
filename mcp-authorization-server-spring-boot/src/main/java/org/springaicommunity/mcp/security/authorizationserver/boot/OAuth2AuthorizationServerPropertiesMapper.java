@@ -97,7 +97,21 @@ final class OAuth2AuthorizationServerPropertiesMapper {
 	}
 
 	private TokenSettings getTokenSettings(OAuth2AuthorizationServerProperties.Client client, PropertyMapper map) {
-		OAuth2AuthorizationServerProperties.Token token = client.getToken();
+		return getTokenSettings(client.getToken(), map);
+	}
+
+	static TokenSettings getTokenSettings(OAuth2AuthorizationServerProperties.Token token) {
+		return getTokenSettings(token, PropertyMapper.get());
+	}
+
+	static boolean hasCustomTokenSettings(OAuth2AuthorizationServerProperties.Token token) {
+		return token.getAuthorizationCodeTimeToLive() != null || token.getAccessTokenTimeToLive() != null
+				|| token.getAccessTokenFormat() != null || token.getDeviceCodeTimeToLive() != null
+				|| !token.isReuseRefreshTokens() || token.getRefreshTokenTimeToLive() != null
+				|| token.getIdTokenSignatureAlgorithm() != null;
+	}
+
+	private static TokenSettings getTokenSettings(OAuth2AuthorizationServerProperties.Token token, PropertyMapper map) {
 		TokenSettings.Builder builder = TokenSettings.builder();
 		map.from(token::getAuthorizationCodeTimeToLive).to(builder::authorizationCodeTimeToLive);
 		map.from(token::getAccessTokenTimeToLive).to(builder::accessTokenTimeToLive);
@@ -106,7 +120,7 @@ final class OAuth2AuthorizationServerPropertiesMapper {
 		map.from(token::isReuseRefreshTokens).to(builder::reuseRefreshTokens);
 		map.from(token::getRefreshTokenTimeToLive).to(builder::refreshTokenTimeToLive);
 		map.from(token::getIdTokenSignatureAlgorithm)
-			.as(this::signatureAlgorithm)
+			.as(OAuth2AuthorizationServerPropertiesMapper::signatureAlgorithm)
 			.to(builder::idTokenSignatureAlgorithm);
 		return builder.build();
 	}
@@ -120,7 +134,7 @@ final class OAuth2AuthorizationServerPropertiesMapper {
 		return jwsAlgorithm;
 	}
 
-	private @Nullable SignatureAlgorithm signatureAlgorithm(String signatureAlgorithm) {
+	private static @Nullable SignatureAlgorithm signatureAlgorithm(String signatureAlgorithm) {
 		return SignatureAlgorithm.from(signatureAlgorithm.toUpperCase(Locale.ROOT));
 	}
 

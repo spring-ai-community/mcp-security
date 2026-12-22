@@ -20,6 +20,7 @@ import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Set;
@@ -28,6 +29,7 @@ import java.util.stream.Collectors;
 import com.sun.net.httpserver.HttpServer;
 import jakarta.servlet.Filter;
 import org.junit.jupiter.api.Test;
+import tools.jackson.databind.json.JsonMapper;
 
 import org.springframework.boot.autoconfigure.AutoConfigurations;
 import org.springframework.boot.security.autoconfigure.SecurityAutoConfiguration;
@@ -37,6 +39,8 @@ import org.springframework.boot.security.oauth2.server.authorization.autoconfigu
 import org.springframework.boot.test.context.runner.WebApplicationContextRunner;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockFilterChain;
 import org.springframework.mock.web.MockHttpServletRequest;
 import org.springframework.mock.web.MockHttpServletResponse;
@@ -422,6 +426,39 @@ class McpAuthorizationServerAutoConfigurationTests {
 			Customizer<?> customizer = context.getBean(Customizer.class);
 			verify(customizer).customize(any());
 		});
+	}
+
+	@Test
+	void dynamicClientRegistrationTokenSettingsProperties() {
+		this.contextRunner
+			.withPropertyValues(
+					"spring.ai.mcp.authorizationserver.dynamic-client-registration.token.access-token-time-to-live=2h",
+					"spring.ai.mcp.authorizationserver.dynamic-client-registration.token.refresh-token-time-to-live=7d",
+					"spring.ai.mcp.authorizationserver.dynamic-client-registration.token.reuse-refresh-tokens=false")
+			.run((context) -> {
+				var filter = context.getBean("springSecurityFilterChain", Filter.class);
+				var request = new MockHttpServletRequest("POST", "/oauth2/register");
+				request.setContentType(MediaType.APPLICATION_JSON_VALUE);
+				request.setContent("""
+						{
+							"redirect_uris": ["https://example.com/callback"]
+						}
+						""".getBytes(StandardCharsets.UTF_8));
+				var response = new MockHttpServletResponse();
+				filter.doFilter(request, response, new MockFilterChain());
+				assertThat(response.getStatus()).isEqualTo(HttpStatus.CREATED.value());
+
+				var body = JsonMapper.builder().build().readValue(response.getContentAsByteArray(), Map.class);
+				var clientId = Objects.requireNonNull(body.get("client_id")).toString();
+				var repository = context.getBean(RegisteredClientRepository.class);
+				var registeredClient = repository.findByClientId(clientId);
+				assertThat(registeredClient).isNotNull();
+				assertThat(registeredClient.getTokenSettings().getAccessTokenTimeToLive())
+					.isEqualTo(Duration.ofHours(2));
+				assertThat(registeredClient.getTokenSettings().getRefreshTokenTimeToLive())
+					.isEqualTo(Duration.ofDays(7));
+				assertThat(registeredClient.getTokenSettings().isReuseRefreshTokens()).isFalse();
+			});
 	}
 
 	@Configuration(proxyBeanMethods = false)

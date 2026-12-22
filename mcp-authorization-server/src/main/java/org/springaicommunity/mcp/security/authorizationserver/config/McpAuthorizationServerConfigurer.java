@@ -48,6 +48,7 @@ import org.springframework.security.oauth2.server.authorization.authentication.O
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2AuthorizationCodeRequestAuthenticationValidator;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationContext;
 import org.springframework.security.oauth2.server.authorization.authentication.OAuth2ClientRegistrationAuthenticationValidator;
+import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.mcp.token.ResourceIdentifierAudienceTokenCustomizer;
 import org.springframework.security.oauth2.server.authorization.token.DelegatingOAuth2TokenGenerator;
@@ -75,6 +76,8 @@ public class McpAuthorizationServerConfigurer
 		extends AbstractHttpConfigurer<McpAuthorizationServerConfigurer, HttpSecurity> {
 
 	private final List<Customizer<OAuth2AuthorizationServerConfigurer>> authServerCustomizer = new ArrayList<>();
+
+	private final List<Customizer<RegisteredClient.Builder>> registeredClientCustomizers = new ArrayList<>();
 
 	private boolean supportDynamicClientRegistration = true;
 
@@ -177,6 +180,21 @@ public class McpAuthorizationServerConfigurer
 	}
 
 	/**
+	 * Customize the {@link RegisteredClient} instances created during Dynamic Client
+	 * Registration (for example, to configure token or client settings). Can be called
+	 * multiple times; customizers are applied in registration order.
+	 * @param registeredClientCustomizer a {@link Customizer} of
+	 * {@link RegisteredClient.Builder}
+	 * @return The {@link McpAuthorizationServerConfigurer} for further configuration.
+	 */
+	public McpAuthorizationServerConfigurer registeredClientCustomizer(
+			Customizer<RegisteredClient.Builder> registeredClientCustomizer) {
+		Assert.notNull(registeredClientCustomizer, "registeredClientCustomizer cannot be null");
+		this.registeredClientCustomizers.add(registeredClientCustomizer);
+		return this;
+	}
+
+	/**
 	 * Matches the authorization server endpoints, and the default consent page and its
 	 * stylesheet. It does not match a custom {@link #consentPage(String)}. Use it as the
 	 * security matcher of the filter chain.
@@ -191,6 +209,7 @@ public class McpAuthorizationServerConfigurer
 
 	@Override
 	public void init(HttpSecurity http) {
+		var clientCustomizers = List.copyOf(this.registeredClientCustomizers);
 		http.authorizeHttpRequests(authz -> {
 			if (this.supportDynamicClientRegistration) {
 				authz.withObjectPostProcessor(McpOpenClientRegistryAuthorizationManager.postProcessor());
@@ -204,6 +223,10 @@ public class McpAuthorizationServerConfigurer
 				.consentPage((this.consentPage != null) ? this.consentPage : McpConsentPageFilter.CONSENT_PAGE_URI));
 			authServer.addObjectPostProcessor(
 					new McpClientRegistrationValidatorPostProcessor(this.clientRegistrationValidator));
+			if (!clientCustomizers.isEmpty()) {
+				authServer.addObjectPostProcessor(new McpClientRegistrationCustomizerPostProcessor(
+						builder -> clientCustomizers.forEach(c -> c.customize(builder))));
+			}
 			authServer.authorizationServerMetadataEndpoint(metadataEndpoint -> {
 				if (this.supportClientIdMetadataDocument) {
 					metadataEndpoint.authorizationServerMetadataCustomizer(
