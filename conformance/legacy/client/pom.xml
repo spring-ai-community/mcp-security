@@ -34,6 +34,7 @@
             auth/token-endpoint-auth-post
             auth/token-endpoint-auth-none
             auth/pre-registration
+            auth/client-credentials-basic
         </scenario>
     </properties>
 

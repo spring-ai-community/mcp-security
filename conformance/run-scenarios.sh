@@ -16,10 +16,13 @@ failed=()
 for scenario in $scenarios; do
   total=$((total + 1))
   log="$log_dir/${scenario//\//_}.log"
+  # --force: run extension scenarios too, the suite skips them when there is a spec version.
+  # A skipped scenario exits with 0 but has no "Passed:" line: count it as a failure.
   if npx --yes "@modelcontextprotocol/conformance@$suite_version" client \
       --command "java -jar $jar" \
       --spec-version "$spec_version" \
-      --scenario "$scenario" > "$log" 2>&1 < /dev/null; then
+      --scenario "$scenario" \
+      --force > "$log" 2>&1 < /dev/null && grep -q '^Passed:' "$log"; then
     result=PASS
   else
     result=FAIL
