@@ -1,7 +1,6 @@
 # MCP Security 0.2.0
 
-> 0.2.0 is not released yet. For the current version, see [0.1.15](../0.1.15/README.md). To upgrade, see the
-> [migration guide](../migration.md).
+> To upgrade from 0.1.15, see the [migration guide](../migration.md).
 
 Versions 0.2.x of `mcp-security` require Spring AI 2.1.x.
 

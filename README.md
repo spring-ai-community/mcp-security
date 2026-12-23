@@ -21,8 +21,8 @@ The project enables developers to:
 
 | `mcp-security`   | Spring AI    | Documentation                   |
 |------------------|--------------|---------------------------------|
-| 0.2.0 (upcoming) | 2.1.x        | [0.2.0](docs/0.2.0/README.md)   |
-| 0.1.15 (current) | 2.0.x, 2.1.x | [0.1.15](docs/0.1.15/README.md) |
+| 0.2.0 (current)  | 2.1.x        | [0.2.0](docs/0.2.0/README.md)   |
+| 0.1.15           | 2.0.x, 2.1.x | [0.1.15](docs/0.1.15/README.md) |
 | 0.0.6            | 1.1.x        | [0.0.6](docs/0.0.6/README.md)   |
 
 ## Modules
