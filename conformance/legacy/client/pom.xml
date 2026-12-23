@@ -16,7 +16,7 @@
         <maven.deploy.skip>true</maven.deploy.skip>
         <exec-maven-plugin.version>3.5.0</exec-maven-plugin.version>
 
-        <conformance.suite.version>0.2.0-alpha.12</conformance.suite.version>
+        <conformance.suite.version>0.2.0</conformance.suite.version>
         <conformance.spec.version>2025-11-25</conformance.spec.version>
         <!-- Scenarios to run, separated by whitespace. Override with -Dscenario=... -->
         <scenario>
