@@ -13,10 +13,15 @@ if git tag | grep "${VERSION}"; then
 fi
 
 ./mvnw versions:set -DgenerateBackupPoms=false -DnewVersion="$VERSION"
-# macos sed
-sed -i '' -e "s/<version>.*<\\/version>/<version>${VERSION}<\\/version>/g" README.md
-sed -i '' -E "s/:[0-9]\\.[0-9]\\.[0-9]+/:${VERSION}/g" README.md
+read -p "Ensure the docs are up to date. Continue? [yN]" -n 1 -r
+echo    # (optional) move to a new line
+if [[ ! $REPLY =~ ^[Yy]$ ]]
+then
+  exit 1
+fi
+
 git commit \
+  --include "docs/" \
   --include "README.md" \
   --include "pom.xml" \
   --include "**/pom.xml" \
@@ -28,7 +33,6 @@ git tag \
 
 ./mvnw versions:set -DgenerateBackupPoms=false -DnewVersion="${NEXT_VERSION}-SNAPSHOT"
 git commit \
-  --include "README.md" \
   --include "pom.xml" \
   --include "**/pom.xml" \
   --signoff \
