@@ -91,7 +91,12 @@ class McpAuthorizationServerAutoConfiguration {
 			ObjectProvider<Customizer<McpAuthorizationServerConfigurer>> mcpCustomizers) {
 		return http.authorizeHttpRequests(auth -> auth.anyRequest().authenticated())
 			.with(mcpAuthorizationServer(), mcp -> {
-				mcp.dynamicClientRegistration(properties.getDynamicClientRegistration().isEnabled());
+				var dcr = properties.getDynamicClientRegistration();
+				mcp.dynamicClientRegistration(dcr.isEnabled());
+				if (OAuth2AuthorizationServerPropertiesMapper.hasCustomTokenSettings(dcr.getToken())) {
+					var tokenSettings = OAuth2AuthorizationServerPropertiesMapper.getTokenSettings(dcr.getToken());
+					mcp.registeredClientCustomizer(client -> client.tokenSettings(tokenSettings));
+				}
 				if (properties.getCimd().isEnabled()) {
 					mcp.cimd(true);
 					mcp.authorizationCodeRequestValidator(

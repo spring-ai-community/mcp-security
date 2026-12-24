@@ -6,6 +6,7 @@ import java.security.interfaces.RSAPrivateKey;
 import java.security.interfaces.RSAPublicKey;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
@@ -56,6 +57,7 @@ import org.springframework.security.oauth2.server.authorization.client.Registere
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
 import org.springframework.security.oauth2.server.authorization.settings.AuthorizationServerSettings;
 import org.springframework.security.oauth2.server.authorization.settings.ClientSettings;
+import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
 import org.springframework.security.oauth2.server.authorization.token.JwtEncodingContext;
 import org.springframework.security.oauth2.server.authorization.token.OAuth2TokenCustomizer;
 import org.springframework.security.provisioning.InMemoryUserDetailsManager;
@@ -169,6 +171,27 @@ class McpAuthorizationServerConfigurerTest {
 				}
 				""");
 		assertThat(resp).hasStatus(HttpStatus.CREATED);
+	}
+
+	@Test
+	void dynamicClientRegistrationAppliesRegisteredClientCustomizer() {
+		var resp = registerClient("""
+				{
+					"redirect_uris": ["https://example.com/callback"]
+				}
+				""");
+		assertThat(resp).hasStatus(HttpStatus.CREATED);
+		var mapper = JsonMapper.builder().build();
+		var body = mapper.readValue(resp.getResponse().getContentAsByteArray(), Map.class);
+		var clientId = Objects.requireNonNull(body.get("client_id")).toString();
+
+		var repository = this.wac.getBean(RegisteredClientRepository.class);
+		var registeredClient = repository.findByClientId(clientId);
+		assertThat(registeredClient).isNotNull();
+		assertThat(registeredClient.getTokenSettings().getAccessTokenTimeToLive()).isEqualTo(Duration.ofHours(2));
+		assertThat(registeredClient.getTokenSettings().getRefreshTokenTimeToLive()).isEqualTo(Duration.ofDays(7));
+		assertThat(registeredClient.getTokenSettings().isReuseRefreshTokens()).isFalse();
+		assertThat(registeredClient.getScopes()).contains("test.custom");
 	}
 
 	@Test
@@ -620,6 +643,12 @@ class McpAuthorizationServerConfigurerTest {
 					mcpAuthzServer.authorizationServer(authzServer -> authzServerCustomizationCount.incrementAndGet());
 					mcpAuthzServer.cimd(true);
 					mcpAuthzServer.dynamicClientRegistrationValidator(clientRegistrationValidator);
+					mcpAuthzServer.registeredClientCustomizer(client -> client.tokenSettings(TokenSettings.builder()
+						.accessTokenTimeToLive(Duration.ofHours(2))
+						.refreshTokenTimeToLive(Duration.ofDays(7))
+						.reuseRefreshTokens(false)
+						.build()));
+					mcpAuthzServer.registeredClientCustomizer(client -> client.scope("test.custom"));
 					mcpAuthzServer.authorizationCodeRequestValidator(
 							new LocalhostWildcardPortValidator().andThen(forbiddenValidator)
 								.andThen(DEFAULT_SCOPE_VALIDATOR));

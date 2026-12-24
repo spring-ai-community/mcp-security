@@ -17,6 +17,7 @@
 package org.springaicommunity.mcp.security.authorizationserver.boot;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
+import org.springframework.boot.security.oauth2.server.authorization.autoconfigure.servlet.OAuth2AuthorizationServerProperties;
 
 /**
  * @author Daniel Garnier-Moiroux
@@ -85,12 +86,25 @@ class McpOAuth2AuthorizationServerProperties {
 		 */
 		private boolean enabled = true;
 
+		/**
+		 * Token settings for dynamically registered clients.
+		 */
+		private OAuth2AuthorizationServerProperties.Token token = new OAuth2AuthorizationServerProperties.Token();
+
 		public boolean isEnabled() {
 			return enabled;
 		}
 
 		public void setEnabled(boolean enabled) {
 			this.enabled = enabled;
+		}
+
+		public OAuth2AuthorizationServerProperties.Token getToken() {
+			return token;
+		}
+
+		public void setToken(OAuth2AuthorizationServerProperties.Token token) {
+			this.token = token;
 		}
 
 	}

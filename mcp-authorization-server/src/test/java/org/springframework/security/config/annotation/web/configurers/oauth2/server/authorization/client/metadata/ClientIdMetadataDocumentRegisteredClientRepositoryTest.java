@@ -16,6 +16,7 @@
 package org.springframework.security.config.annotation.web.configurers.oauth2.server.authorization.client.metadata;
 
 import java.net.URI;
+import java.time.Duration;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Nested;
@@ -28,6 +29,7 @@ import org.springframework.security.oauth2.core.AuthorizationGrantType;
 import org.springframework.security.oauth2.core.ClientAuthenticationMethod;
 import org.springframework.security.oauth2.server.authorization.OAuth2ClientRegistration;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
+import org.springframework.security.oauth2.server.authorization.settings.TokenSettings;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatIllegalArgumentException;
 import static org.mockito.ArgumentMatchers.any;
@@ -171,6 +173,34 @@ class ClientIdMetadataDocumentRegisteredClientRepositoryTest {
 				// Verify it was evicted and resolved again
 				assertThat(repository.findById(clientId)).isNotNull();
 				verify(metadataDocumentResolver, times(2)).resolve(any(URI.class));
+			}
+
+			@Test
+			void whenRegisteredClientCustomizerSetThenAppliesCustomization() throws Exception {
+				var tokenSettings = TokenSettings.builder()
+					.accessTokenTimeToLive(Duration.ofHours(2))
+					.refreshTokenTimeToLive(Duration.ofDays(7))
+					.reuseRefreshTokens(false)
+					.build();
+				repository.setRegisteredClientCustomizer(builder -> builder.tokenSettings(tokenSettings));
+
+				ClientIdMetadataDocumentResolver.Result result = new ClientIdMetadataDocumentResolver.Result(
+						clientRegistration, new ClientIdMetadataDocumentResolver.ResponseAttributes(-1));
+				when(metadataDocumentResolver.resolve(any(URI.class))).thenReturn(result);
+
+				RegisteredClient resultClient = repository.findByClientId(clientId);
+
+				assertThat(resultClient).isNotNull();
+				assertThat(resultClient.getTokenSettings().getAccessTokenTimeToLive()).isEqualTo(Duration.ofHours(2));
+				assertThat(resultClient.getTokenSettings().getRefreshTokenTimeToLive()).isEqualTo(Duration.ofDays(7));
+				assertThat(resultClient.getTokenSettings().isReuseRefreshTokens()).isFalse();
+			}
+
+			@Test
+			@SuppressWarnings("NullAway")
+			void whenRegisteredClientCustomizerNullThenThrowIllegalArgumentException() {
+				assertThatIllegalArgumentException().isThrownBy(() -> repository.setRegisteredClientCustomizer(null))
+					.withMessage("registeredClientCustomizer cannot be null");
 			}
 
 		}

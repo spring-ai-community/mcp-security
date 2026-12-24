@@ -28,6 +28,7 @@ import org.springaicommunity.mcp.security.common.url.InvalidUrlException;
 import org.springaicommunity.mcp.security.common.url.UrlValidator;
 
 import org.springframework.core.convert.converter.Converter;
+import org.springframework.security.config.Customizer;
 import org.springframework.security.oauth2.server.authorization.OAuth2ClientRegistration;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClient;
 import org.springframework.security.oauth2.server.authorization.client.RegisteredClientRepository;
@@ -73,6 +74,8 @@ public final class ClientIdMetadataDocumentRegisteredClientRepository implements
 	private final Cache cache = new Cache(DEFAULT_CACHE_MAX_SIZE);
 
 	private Converter<OAuth2ClientRegistration, RegisteredClient> registeredClientConverter = new OAuth2ClientRegistrationRegisteredClientConverter();
+
+	private Customizer<RegisteredClient.Builder> registeredClientCustomizer = Customizer.withDefaults();
 
 	private ClientIdMetadataDocumentResolver metadataDocumentResolver = new DefaultClientIdMetadataDocumentResolver();
 
@@ -134,13 +137,14 @@ public final class ClientIdMetadataDocumentRegisteredClientRepository implements
 					e);
 		}
 		RegisteredClient registeredClient = this.registeredClientConverter.convert(clientRegistration);
-		registeredClient = RegisteredClient.from(registeredClient)
+		RegisteredClient.Builder builder = RegisteredClient.from(registeredClient)
 			.id(clientId)
 			.clientId(clientId)
 			.clientSettings(ClientSettings.withSettings(registeredClient.getClientSettings().getSettings())
 				.setting(CIMD_CLIENT_SETTING, true)
-				.build())
-			.build();
+				.build());
+		this.registeredClientCustomizer.customize(builder);
+		registeredClient = builder.build();
 		if (result.responseAttributes().cacheMaxAgeSeconds() >= 0) {
 			long cacheMaxAgeSeconds = result.responseAttributes().cacheMaxAgeSeconds();
 			this.cache.put(registeredClient, System.currentTimeMillis() + cacheMaxAgeSeconds * 1000);
@@ -156,6 +160,16 @@ public final class ClientIdMetadataDocumentRegisteredClientRepository implements
 			Converter<OAuth2ClientRegistration, RegisteredClient> registeredClientConverter) {
 		Assert.notNull(registeredClientConverter, "registeredClientConverter cannot be null");
 		this.registeredClientConverter = registeredClientConverter;
+	}
+
+	/**
+	 * Set a customizer to further configure the {@link RegisteredClient} resolved from
+	 * client metadata (for example, to configure token or client settings).
+	 * @param registeredClientCustomizer the customizer
+	 */
+	public void setRegisteredClientCustomizer(Customizer<RegisteredClient.Builder> registeredClientCustomizer) {
+		Assert.notNull(registeredClientCustomizer, "registeredClientCustomizer cannot be null");
+		this.registeredClientCustomizer = registeredClientCustomizer;
 	}
 
 	/**
